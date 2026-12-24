@@ -2,10 +2,13 @@ import React from 'react';
 import { ChevronLeft, Cog, Disc, Gauge, Map, Shield, SlidersHorizontal, Timer, Wind } from 'lucide-react';
 import {
   computeVehicleStats,
+  getStageIndex,
   getUpgradeCost,
   MAX_UPGRADE_LEVEL,
   PAINT_OPTIONS,
   type PlayerUpgrades,
+  type StageId,
+  STAGES,
   type UpgradeKey,
 } from '../game/types';
 import { ZdrEmblem } from './ZdrEmblem';
@@ -15,8 +18,7 @@ interface GarageOverlayProps {
   coins: number;
   paintId: string;
   upgrades: PlayerUpgrades;
-  currentStageName: string;
-  onOpenStages: () => void;
+  currentStageId: StageId;
   onUpgrade: (key: UpgradeKey) => void;
   onSelectPaint: (paintId: string) => void;
   onEquipAndDrive: () => void;
@@ -38,8 +40,7 @@ export const GarageOverlay: React.FC<GarageOverlayProps> = ({
   coins,
   paintId,
   upgrades,
-  currentStageName,
-  onOpenStages,
+  currentStageId,
   onUpgrade,
   onSelectPaint,
   onEquipAndDrive,
@@ -47,6 +48,8 @@ export const GarageOverlay: React.FC<GarageOverlayProps> = ({
 }) => {
   const { t } = useI18n();
   const stats = computeVehicleStats(upgrades);
+  const stageIdx = getStageIndex(currentStageId) + 1;
+  const stageLabel = t.stages.names[currentStageId].primary;
 
   const statRows = [
     { label: t.garage.stats.speed, short: t.garage.stats.speedShort, value: stats.speed, Icon: Gauge },
@@ -141,15 +144,14 @@ export const GarageOverlay: React.FC<GarageOverlayProps> = ({
             <span className="text-[11px] sm:text-xs font-display font-bold tracking-wider text-stone-100 whitespace-nowrap">
               {t.garage.upgradesTitle}
             </span>
-            <button
-              type="button"
-              onClick={onOpenStages}
-              className="flex items-center gap-1.5 text-[9.5px] sm:text-[10.5px] font-display font-bold tracking-wider bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/50 px-2.5 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            <span
+              dir={t.dir}
+              className="flex items-center gap-1.5 text-[9.5px] sm:text-[10.5px] font-display font-bold tracking-wider bg-stone-900/90 text-amber-200 border border-amber-400/35 px-2.5 py-1 rounded-lg whitespace-nowrap shrink-0"
             >
-              <Map className="w-3 h-3 text-amber-300" />
-              <span className="sm:hidden">{t.garage.selectStage}</span>
-              <span className="hidden sm:inline">{`${t.garage.stagesPrefix} · ${currentStageName.toUpperCase()}`}</span>
-            </button>
+              <Map className="w-3 h-3 text-amber-300 shrink-0" />
+              <span className="font-mono-num text-amber-300">{stageIdx}/{STAGES.length}</span>
+              <span>· {stageLabel}</span>
+            </span>
           </div>
 
           {/* 3 Compact Performance Upgrade Cards (no clipping or button overflow) */}

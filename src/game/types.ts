@@ -12,6 +12,7 @@ export interface StageDef {
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'EXTREME';
   unlockCost: number;
   winsRequired: number;
+  milestoneCoins: number;
   gripMultiplier: number;     // lower = icier/slippier
   trackHalfWidth: number;
   barrierOffset: number;      // solid rail distance beyond halfWidth
@@ -47,6 +48,7 @@ export const STAGES: StageDef[] = [
     difficulty: 'EASY',
     unlockCost: 0,
     winsRequired: 0,
+    milestoneCoins: 0,
     gripMultiplier: 1.0,
     trackHalfWidth: 11.5,
     barrierOffset: 1.9,
@@ -78,8 +80,9 @@ export const STAGES: StageDef[] = [
     nameAr: 'كثبان الليل',
     subtitleAr: 'سماء مرصعة بالنجوم ومصابيح أمامية',
     difficulty: 'MEDIUM',
-    unlockCost: 600,
+    unlockCost: 500,
     winsRequired: 1,
+    milestoneCoins: 500,
     gripMultiplier: 0.96,
     trackHalfWidth: 11.0,
     barrierOffset: 1.8,
@@ -113,6 +116,7 @@ export const STAGES: StageDef[] = [
     difficulty: 'HARD',
     unlockCost: 1200,
     winsRequired: 2,
+    milestoneCoins: 1200,
     gripMultiplier: 0.64,
     trackHalfWidth: 10.6,
     barrierOffset: 1.75,
@@ -144,8 +148,9 @@ export const STAGES: StageDef[] = [
     nameAr: 'وادي البركان',
     subtitleAr: 'صخور سوداء، حمم متوهجة ومنعطفات حادة',
     difficulty: 'EXTREME',
-    unlockCost: 2000,
+    unlockCost: 2500,
     winsRequired: 3,
+    milestoneCoins: 2500,
     gripMultiplier: 0.92,
     trackHalfWidth: 9.2,
     barrierOffset: 1.55,
@@ -266,6 +271,7 @@ export interface ChallengeProgress {
 
 export interface SavedState {
   coins: number;
+  totalCoinsEarned: number;
   paintId: string;
   upgrades: PlayerUpgrades;
   selectedStageId: StageId;
@@ -300,9 +306,56 @@ export function isStageUnlocked(state: Pick<SavedState, 'unlockedStages' | 'firs
   return state.firstPlaceWins >= stage.winsRequired;
 }
 
+export function getStageIndex(id: StageId): number {
+  const idx = STAGES.findIndex((s) => s.id === id);
+  return idx >= 0 ? idx : 0;
+}
+
+export function getStageForScore(totalCoinsEarned: number): StageDef {
+  let reached = STAGES[0];
+  for (const stage of STAGES) {
+    if (totalCoinsEarned >= stage.milestoneCoins) {
+      reached = stage;
+    }
+  }
+  return reached;
+}
+
+export interface StageMilestoneProgress {
+  currentStage: StageDef;
+  nextStage: StageDef;
+  prevTarget: number;
+  target: number;
+  current: number;
+  ratio: number; // 0..1
+}
+
+export function getNextStageMilestone(
+  currentStageId: StageId,
+  totalCoinsEarned: number
+): StageMilestoneProgress | null {
+  const idx = getStageIndex(currentStageId);
+  if (idx >= STAGES.length - 1) return null;
+  const currentStage = STAGES[idx];
+  const nextStage = STAGES[idx + 1];
+  const prevTarget = currentStage.milestoneCoins;
+  const target = nextStage.milestoneCoins;
+  const span = Math.max(1, target - prevTarget);
+  const ratio = Math.max(0, Math.min(1, (totalCoinsEarned - prevTarget) / span));
+  return {
+    currentStage,
+    nextStage,
+    prevTarget,
+    target,
+    current: Math.max(0, Math.floor(totalCoinsEarned)),
+    ratio,
+  };
+}
+
 export function getDefaultSavedState(): SavedState {
   return {
-    coins: 1450,
+    coins: 0,
+    totalCoinsEarned: 0,
     paintId: 'orange',
     upgrades: {
       turbo: 1,
@@ -346,13 +399,22 @@ export function loadSavedState(): SavedState {
       typeof parsed.firstPlaceWins === 'number' && Number.isFinite(parsed.firstPlaceWins)
         ? Math.max(0, Math.floor(parsed.firstPlaceWins))
         : 0;
+    const safeCoins =
+      typeof parsed.coins === 'number' && Number.isFinite(parsed.coins)
+        ? Math.max(0, Math.floor(parsed.coins))
+        : defaults.coins;
     const candidateStage = parsed.selectedStageId;
-    const selectedStageId: StageId =
-      candidateStage &&
-      VALID_STAGE_IDS.has(candidateStage) &&
-      (unlockedStages.includes(candidateStage) || firstPlaceWins >= getStageDef(candidateStage).winsRequired)
-        ? candidateStage
-        : 'desert_canyon';
+    const baseStageId: StageId =
+      candidateStage && VALID_STAGE_IDS.has(candidateStage) ? candidateStage : 'desert_canyon';
+    const rawTotalEarned =
+      typeof parsed.totalCoinsEarned === 'number' && Number.isFinite(parsed.totalCoinsEarned)
+        ? Math.max(0, Math.floor(parsed.totalCoinsEarned))
+        : Math.max(safeCoins, getStageDef(baseStageId).milestoneCoins);
+    const stageByScore = getStageForScore(rawTotalEarned);
+    const resolvedStageIdx = Math.max(getStageIndex(baseStageId), getStageIndex(stageByScore.id));
+    const selectedStageId = STAGES[resolvedStageIdx].id;
+    const unlockedByScore = STAGES.slice(0, resolvedStageIdx + 1).map((s) => s.id);
+    const mergedUnlocked = Array.from(new Set<StageId>(['desert_canyon', ...unlockedStages, ...unlockedByScore]));
 
     const safeBestLaps: Record<string, number | null> = {};
     if (parsed.stageBestLaps && typeof parsed.stageBestLaps === 'object') {
@@ -383,6 +445,7 @@ export function loadSavedState(): SavedState {
 
     return {
       coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : defaults.coins,
+      totalCoinsEarned: Math.max(rawTotalEarned, STAGES[resolvedStageIdx].milestoneCoins),
       paintId: PAINT_OPTIONS.some((p) => p.id === parsed.paintId) ? parsed.paintId! : defaults.paintId,
       upgrades: {
         turbo: clampLevel(parsed.upgrades?.turbo),
@@ -390,7 +453,7 @@ export function loadSavedState(): SavedState {
         suspension: clampLevel(parsed.upgrades?.suspension),
       },
       selectedStageId,
-      unlockedStages,
+      unlockedStages: mergedUnlocked,
       stageBestLaps: safeBestLaps,
       stageWins: safeWins,
       totalDistance:

@@ -8,16 +8,16 @@ import { ChallengesOverlay } from './components/ChallengesOverlay';
 import { GarageOverlay } from './components/GarageOverlay';
 import { HudOverlay } from './components/HudOverlay';
 import { LandingOverlay } from './components/LandingOverlay';
-import { StageSelectOverlay } from './components/StageSelectOverlay';
+import { StageCelebrationOverlay } from './components/StageCelebrationOverlay';
 import { ZdrGameEngine } from './game/engine';
 import { getActiveTranslations, useI18n } from './i18n';
 import {
   CHALLENGE_DEFS,
   type GameMode,
-  getStageDef,
+  getStageForScore,
+  getStageIndex,
   getUpgradeCost,
   type HudSnapshot,
-  isStageUnlocked,
   loadSavedState,
   MAX_UPGRADE_LEVEL,
   PAINT_OPTIONS,
@@ -68,10 +68,21 @@ export default function App() {
 
   const [mode, setMode] = useState<GameMode>('title');
   const [showChallenges, setShowChallenges] = useState(false);
-  const [showStages, setShowStages] = useState(false);
-  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [hud, setHud] = useState<HudSnapshot>(() => ({
+    ...INITIAL_HUD,
+    stageId: saved.selectedStageId,
+  }));
   const [contextLost, setContextLost] = useState(false);
   const [stageFadeKey, setStageFadeKey] = useState(0);
+  const [celebration, setCelebration] = useState<{
+    stageId: StageId;
+    milestoneCoins: number;
+    key: number;
+  } | null>(null);
+  const celebrationKeyRef = useRef(0);
+  const pendingTransitionStageRef = useRef<StageId | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+  const celebrationTimerRef = useRef<number | null>(null);
 
   const [steerMode, setSteerMode] = useState<'drag' | 'btns'>(() => {
     try {
@@ -106,6 +117,56 @@ export default function App() {
     setSaved(next);
   }, []);
 
+  const triggerStageAdvance = useCallback((targetStageId: StageId, milestoneCoins: number) => {
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+    if (celebrationTimerRef.current !== null) {
+      window.clearTimeout(celebrationTimerRef.current);
+      celebrationTimerRef.current = null;
+    }
+    pendingTransitionStageRef.current = targetStageId;
+    celebrationKeyRef.current += 1;
+    const nextKey = celebrationKeyRef.current;
+
+    setCelebration({
+      stageId: targetStageId,
+      milestoneCoins,
+      key: nextKey,
+    });
+    engineRef.current?.playStageUnlockSound();
+
+    // Smoothly transition into the new environment during the celebration finale
+    transitionTimerRef.current = window.setTimeout(() => {
+      transitionTimerRef.current = null;
+      const stageToLoad = pendingTransitionStageRef.current;
+      pendingTransitionStageRef.current = null;
+      if (!stageToLoad) return;
+      setStageFadeKey((k) => k + 1);
+      engineRef.current?.setStage(stageToLoad, savedRef.current.stageBestLaps[stageToLoad] ?? null);
+    }, 1800);
+
+    // Clear celebration overlay after full 2.5s
+    celebrationTimerRef.current = window.setTimeout(() => {
+      celebrationTimerRef.current = null;
+      setCelebration((cur) => (cur?.key === nextKey ? null : cur));
+    }, 2500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
+      }
+      if (celebrationTimerRef.current !== null) {
+        window.clearTimeout(celebrationTimerRef.current);
+        celebrationTimerRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -117,7 +178,9 @@ export default function App() {
       engine = new ZdrGameEngine(mount, savedRef.current, {
         onHudUpdate: (nextHud) => setHud(nextHud),
         onCoinsEarned: (amount, source) => {
+          const unlockHolder: { value: { id: StageId; milestoneCoins: number } | null } = { value: null };
           commitSave((prev) => {
+            const nextTotalEarned = prev.totalCoinsEarned + Math.max(0, amount);
             const nextCoinsCollected = source === 'coin' ? prev.trackCoinsCollected + 1 : prev.trackCoinsCollected;
             const nextChallenges = { ...prev.challenges };
             if (source === 'coin') {
@@ -131,13 +194,30 @@ export default function App() {
                 engineRef.current?.showToastBanner(getActiveTranslations().banners.coinChallengeDone);
               }
             }
+            const curIdx = getStageIndex(prev.selectedStageId);
+            const targetStage = getStageForScore(nextTotalEarned);
+            const targetIdx = getStageIndex(targetStage.id);
+            let nextSelectedStageId = prev.selectedStageId;
+            let nextUnlockedStages = prev.unlockedStages;
+            if (targetIdx > curIdx) {
+              nextSelectedStageId = targetStage.id;
+              const idsUpToTarget = STAGES.slice(0, targetIdx + 1).map((s) => s.id);
+              nextUnlockedStages = Array.from(new Set([...prev.unlockedStages, ...idsUpToTarget]));
+              unlockHolder.value = { id: targetStage.id, milestoneCoins: targetStage.milestoneCoins };
+            }
             return {
               ...prev,
               coins: prev.coins + amount,
+              totalCoinsEarned: nextTotalEarned,
+              selectedStageId: nextSelectedStageId,
+              unlockedStages: nextUnlockedStages,
               trackCoinsCollected: nextCoinsCollected,
               challenges: nextChallenges,
             };
           });
+          if (unlockHolder.value) {
+            triggerStageAdvance(unlockHolder.value.id, unlockHolder.value.milestoneCoins);
+          }
         },
         onProgressTick: (deltaDistM, currentDriftMult, speedKmh, lapWin, completedLapSec) => {
           const cur = savedRef.current;
@@ -157,22 +237,8 @@ export default function App() {
           }
 
           let nextStageWins = cur.stageWins;
-          let nextUnlockedStages = cur.unlockedStages;
           if (lapWin) {
             nextStageWins = { ...cur.stageWins, [stageId]: (cur.stageWins[stageId] ?? 0) + 1 };
-            // Notify if winning newly unlocks any stage
-            const newlyUnlocked = STAGES.filter(
-              (st) =>
-                st.winsRequired > 0 &&
-                prevWins < st.winsRequired &&
-                nextWins >= st.winsRequired &&
-                !cur.unlockedStages.includes(st.id)
-            );
-            if (newlyUnlocked.length > 0) {
-              nextUnlockedStages = Array.from(new Set([...cur.unlockedStages, ...newlyUnlocked.map((s) => s.id)]));
-              const activeT = getActiveTranslations();
-              engineRef.current?.showToastBanner(activeT.banners.stageUnlocked(activeT.stages.names[newlyUnlocked[0].id].primary), 3.5);
-            }
           }
 
           const prevCh = cur.challenges;
@@ -200,7 +266,6 @@ export default function App() {
             firstPlaceWins: nextWins,
             stageBestLaps: nextStageBestLaps,
             stageWins: nextStageWins,
-            unlockedStages: nextUnlockedStages,
             challenges: {
               ...prevCh,
               dune_explorer: { value: duneVal, claimed: prevCh.dune_explorer?.claimed ?? false },
@@ -255,7 +320,7 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [commitSave]);
+  }, [commitSave, triggerStageAdvance]);
 
   useEffect(() => {
     engineRef.current?.setAutoGas(autoGas);
@@ -279,83 +344,26 @@ export default function App() {
   }, [mode]);
 
   useEffect(() => {
-    engineRef.current?.setInputBlocked(showStages || showChallenges);
-  }, [showStages, showChallenges]);
+    engineRef.current?.setInputBlocked(showChallenges);
+  }, [showChallenges]);
 
   const openGarage = useCallback(() => {
     setShowChallenges(false);
-    setShowStages(false);
     setMode('garage');
     engineRef.current?.setMode('garage');
   }, []);
 
   const startRace = useCallback(() => {
     setShowChallenges(false);
-    setShowStages(false);
     setStageFadeKey((k) => k + 1);
     setMode('race');
     engineRef.current?.setMode('race');
   }, []);
 
   const backFromGarage = useCallback(() => {
-    setShowStages(false);
     setMode('race');
     engineRef.current?.setMode('race');
   }, []);
-
-  const handleSelectStage = useCallback(
-    (stageId: StageId) => {
-      const stage = getStageDef(stageId);
-      const cur = savedRef.current;
-      if (!isStageUnlocked(cur, stage)) return;
-      if (stageId !== cur.selectedStageId) {
-        setStageFadeKey((k) => k + 1);
-        commitSave((prev) => ({ ...prev, selectedStageId: stageId }));
-        engineRef.current?.setStage(stageId, cur.stageBestLaps[stageId] ?? null);
-        engineRef.current?.playUpgradeSound();
-      }
-      setShowStages(false);
-      if (mode === 'title') {
-        setStageFadeKey((k) => k + 1);
-        setMode('race');
-        engineRef.current?.setMode('race');
-      }
-    },
-    [commitSave, mode]
-  );
-
-  const handleUnlockStage = useCallback(
-    (stageId: StageId) => {
-      const stage = getStageDef(stageId);
-      const cur = savedRef.current;
-      if (isStageUnlocked(cur, stage)) return;
-      if (cur.coins < stage.unlockCost) return;
-      setStageFadeKey((k) => k + 1);
-      commitSave((prev) => ({
-        ...prev,
-        coins: prev.coins - stage.unlockCost,
-        selectedStageId: stageId,
-        unlockedStages: Array.from(new Set([...prev.unlockedStages, stageId])),
-      }));
-      engineRef.current?.setStage(stageId, cur.stageBestLaps[stageId] ?? null);
-      engineRef.current?.playUpgradeSound();
-      setShowStages(false);
-      if (mode === 'title') {
-        setMode('race');
-        engineRef.current?.setMode('race');
-      }
-    },
-    [commitSave, mode]
-  );
-
-  const handleUnlockAllStages = useCallback(() => {
-    const allIds = STAGES.map((s) => s.id);
-    commitSave((prev) => ({
-      ...prev,
-      unlockedStages: Array.from(new Set([...prev.unlockedStages, ...allIds])),
-    }));
-    engineRef.current?.playUpgradeSound();
-  }, [commitSave]);
 
   const handleUpgrade = useCallback(
     (key: UpgradeKey) => {
@@ -397,17 +405,40 @@ export default function App() {
       const prog = savedRef.current.challenges[id];
       if (!prog || prog.claimed || prog.value < def.target) return;
 
-      commitSave((prev) => ({
-        ...prev,
-        coins: prev.coins + def.reward,
-        challenges: {
-          ...prev.challenges,
-          [id]: { ...prev.challenges[id], claimed: true },
-        },
-      }));
-      engineRef.current?.playUpgradeSound();
+      const unlockHolder: { value: { id: StageId; milestoneCoins: number } | null } = { value: null };
+      commitSave((prev) => {
+        const nextTotalEarned = prev.totalCoinsEarned + def.reward;
+        const curIdx = getStageIndex(prev.selectedStageId);
+        const targetStage = getStageForScore(nextTotalEarned);
+        const targetIdx = getStageIndex(targetStage.id);
+        let nextSelectedStageId = prev.selectedStageId;
+        let nextUnlockedStages = prev.unlockedStages;
+        if (targetIdx > curIdx) {
+          nextSelectedStageId = targetStage.id;
+          const idsUpToTarget = STAGES.slice(0, targetIdx + 1).map((s) => s.id);
+          nextUnlockedStages = Array.from(new Set([...prev.unlockedStages, ...idsUpToTarget]));
+          unlockHolder.value = { id: targetStage.id, milestoneCoins: targetStage.milestoneCoins };
+        }
+        return {
+          ...prev,
+          coins: prev.coins + def.reward,
+          totalCoinsEarned: nextTotalEarned,
+          selectedStageId: nextSelectedStageId,
+          unlockedStages: nextUnlockedStages,
+          challenges: {
+            ...prev.challenges,
+            [id]: { ...prev.challenges[id], claimed: true },
+          },
+        };
+      });
+      if (unlockHolder.value) {
+        setShowChallenges(false);
+        triggerStageAdvance(unlockHolder.value.id, unlockHolder.value.milestoneCoins);
+      } else {
+        engineRef.current?.playUpgradeSound();
+      }
     },
-    [commitSave]
+    [commitSave, triggerStageAdvance]
   );
 
   const handleTouchChange = useCallback((partial: Partial<TouchInputState>) => {
@@ -430,31 +461,28 @@ export default function App() {
     }).length;
   }, [saved.challenges]);
 
-  const currentStage = useMemo(() => getStageDef(saved.selectedStageId), [saved.selectedStageId]);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (mode === 'title' && !showStages && !showChallenges && (e.code === 'Enter' || e.code === 'Space')) {
+      if (mode === 'title' && !showChallenges && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
         startRace();
       } else if (e.code === 'KeyG' && mode !== 'title') {
         if (mode === 'garage') startRace();
         else openGarage();
       } else if (e.code === 'Escape') {
-        if (showStages) setShowStages(false);
-        else if (showChallenges) setShowChallenges(false);
+        if (showChallenges) setShowChallenges(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, openGarage, showChallenges, showStages, startRace]);
+  }, [mode, openGarage, showChallenges, startRace]);
 
   return (
-    <div className="fixed inset-0 w-[100vw] h-[100dvh] max-w-[100vw] max-h-[100dvh] overflow-hidden bg-[#16110c]">
+    <div className="fixed inset-0 w-full h-[100dvh] max-w-[100vw] max-h-[100dvh] box-border overflow-hidden bg-[#16110c]">
       {/* Dedicated Isolated WebGL Canvas Mount */}
       <div
         ref={mountRef}
-        className="absolute inset-0 w-full h-full z-0"
+        className="absolute inset-0 w-full h-full max-w-full max-h-full overflow-hidden z-0"
         aria-label={t.contextLost.canvasAria}
       />
 
@@ -481,23 +509,20 @@ export default function App() {
           currentStageId={saved.selectedStageId}
           onStartRace={startRace}
           onOpenGarage={openGarage}
-          onOpenStages={() => setShowStages(true)}
         />
       )}
 
       {mode === 'race' && (
         <HudOverlay
           hud={hud}
+          stageId={saved.selectedStageId}
           coins={saved.coins}
+          totalCoinsEarned={saved.totalCoinsEarned}
           claimableCount={claimableCount}
           steerMode={steerMode}
           autoGas={autoGas}
           minimapRef={minimapRef}
           onOpenGarage={openGarage}
-          onOpenStages={() => {
-            engineRef.current?.clearInputs();
-            setShowStages(true);
-          }}
           onOpenChallenges={() => {
             engineRef.current?.clearInputs();
             setShowChallenges(true);
@@ -516,8 +541,7 @@ export default function App() {
           coins={saved.coins}
           paintId={saved.paintId}
           upgrades={saved.upgrades}
-          currentStageName={currentStage.nameEn}
-          onOpenStages={() => setShowStages(true)}
+          currentStageId={saved.selectedStageId}
           onUpgrade={handleUpgrade}
           onSelectPaint={handleSelectPaint}
           onEquipAndDrive={startRace}
@@ -525,17 +549,11 @@ export default function App() {
         />
       )}
 
-      {showStages && (
-        <StageSelectOverlay
-          coins={saved.coins}
-          wins={saved.firstPlaceWins}
-          selectedStageId={saved.selectedStageId}
-          unlockedStages={saved.unlockedStages}
-          stageBestLaps={saved.stageBestLaps}
-          onSelectStage={handleSelectStage}
-          onUnlockStage={handleUnlockStage}
-          onUnlockAllStages={handleUnlockAllStages}
-          onClose={() => setShowStages(false)}
+      {celebration && (
+        <StageCelebrationOverlay
+          stageId={celebration.stageId}
+          milestoneCoins={celebration.milestoneCoins}
+          celebrationKey={celebration.key}
         />
       )}
 

@@ -195,21 +195,33 @@ export class RallyAudio {
   public playCoin(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, t);
-    osc.frequency.exponentialRampToValueAtTime(1320, t + 0.09);
-    g.gain.setValueAtTime(0.22, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-    osc.connect(g);
-    g.connect(this.masterGain);
-    osc.onended = () => {
-      osc.disconnect();
-      g.disconnect();
-    };
-    osc.start(t);
-    osc.stop(t + 0.25);
+
+    // Bright metallic bell synthesis using classic bell overtone ratios
+    const fundamental = 1174.66; // D6 clear golden bell tone
+    const partials: Array<{ ratio: number; gain: number; dur: number; type: OscillatorType }> = [
+      { ratio: 1.0, gain: 0.34, dur: 0.68, type: 'sine' },
+      { ratio: 2.0, gain: 0.16, dur: 0.52, type: 'sine' },
+      { ratio: 2.756, gain: 0.12, dur: 0.38, type: 'sine' },
+      { ratio: 4.07, gain: 0.08, dur: 0.24, type: 'triangle' },
+    ];
+
+    for (const p of partials) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(fundamental * p.ratio, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(p.gain, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + p.dur);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + p.dur + 0.03);
+    }
   }
 
   public playCheckpoint(): void {
@@ -253,6 +265,38 @@ export class RallyAudio {
     };
     osc.start(t);
     osc.stop(t + 0.18);
+  }
+
+  public playStageUnlock(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    // Triumphant major arpeggio + celebratory top shimmer chord
+    const notes: Array<{ freq: number; delay: number; dur: number; type: OscillatorType; gain: number }> = [
+      { freq: 523.25, delay: 0.0, dur: 0.34, type: 'triangle', gain: 0.2 },
+      { freq: 659.25, delay: 0.09, dur: 0.36, type: 'triangle', gain: 0.2 },
+      { freq: 783.99, delay: 0.18, dur: 0.42, type: 'triangle', gain: 0.22 },
+      { freq: 1046.5, delay: 0.28, dur: 0.78, type: 'triangle', gain: 0.24 },
+      { freq: 1318.5, delay: 0.34, dur: 0.72, type: 'sine', gain: 0.16 },
+      { freq: 1567.98, delay: 0.42, dur: 0.68, type: 'sine', gain: 0.14 },
+    ];
+    for (const n of notes) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = n.type;
+      const st = t + n.delay;
+      osc.frequency.setValueAtTime(n.freq, st);
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(n.gain, st + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, st + n.dur);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      osc.start(st);
+      osc.stop(st + n.dur + 0.04);
+    }
   }
 
   public playImpact(strength = 0.6): void {

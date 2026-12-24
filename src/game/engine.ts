@@ -106,6 +106,11 @@ export class ZdrGameEngine {
   private dustSprites: THREE.Sprite[] = [];
   private dustCursor = 0;
 
+  // Pooled golden glow/flash burst sprites for coin pickup shimmer
+  private coinFlashPool: DustParticle[] = [];
+  private coinFlashSprites: THREE.Sprite[] = [];
+  private coinFlashCursor = 0;
+
   // Game state
   private mode: GameMode = 'title';
   private cameraMode: CameraMode = 'chase';
@@ -215,14 +220,15 @@ export class ZdrGameEngine {
       }
     })();
 
-    const width = Math.max(1, container.clientWidth);
-    const height = Math.max(1, container.clientHeight);
+    const initRect = container.getBoundingClientRect();
+    const width = Math.max(1, Math.round(initRect.width || container.clientWidth || window.innerWidth));
+    const height = Math.max(1, Math.round(initRect.height || container.clientHeight || window.innerHeight));
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -232,6 +238,8 @@ export class ZdrGameEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.maxWidth = '100%';
+    this.renderer.domElement.style.maxHeight = '100%';
     container.appendChild(this.renderer.domElement);
 
     // 2. Procedural Studio Environment Reflections
@@ -333,6 +341,32 @@ export class ZdrGameEngine {
       });
     }
 
+    // 8b. Pooled Golden Shimmer Burst Sprites for Coin Touch Glow
+    const maxCoinFlashes = 18;
+    for (let i = 0; i < maxCoinFlashes; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.textures.dustPuff,
+        color: i % 3 === 0 ? 0xfff7b8 : 0xffd02e,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      this.raceScene.add(sprite);
+      this.coinFlashSprites.push(sprite);
+      this.coinFlashPool.push({
+        active: false,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        life: 0,
+        maxLife: 0.45,
+        sizeStart: 1.4,
+        sizeEnd: 4.8,
+      });
+    }
+
     // 9. Apply Stage Atmosphere, Headlights & Starting Grid
     this.applyStageAtmosphere();
     this.resetRivalsToStart();
@@ -391,6 +425,7 @@ export class ZdrGameEngine {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.container);
     }
+    this.handleResize();
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     window.addEventListener('blur', this.onBlurBound);
@@ -422,6 +457,10 @@ export class ZdrGameEngine {
       this.dustPool[i].active = false;
       this.dustSprites[i].visible = false;
     }
+    for (let i = 0; i < this.coinFlashSprites.length; i++) {
+      this.coinFlashPool[i].active = false;
+      this.coinFlashSprites[i].visible = false;
+    }
 
     // Working SpotLight + volumetric beam cones on player buggy for night/volcanic stages
     this.playerBuggy.setHeadlights(stage.headlightsOn, true);
@@ -430,19 +469,25 @@ export class ZdrGameEngine {
     }
   }
 
+  private getPortraitFactor(aspect: number): number {
+    return aspect < 1.0 ? THREE.MathUtils.clamp((1.0 - aspect) / 0.52, 0, 1) : 0;
+  }
+
   private snapRaceCameraToPlayer(): void {
-    const isPortrait = this.raceCamera.aspect < 0.92;
-    const portraitFactor = isPortrait ? THREE.MathUtils.clamp((0.92 - this.raceCamera.aspect) / 0.48, 0, 1) : 0;
-    const dist = 7.8 + portraitFactor * 3.4;
-    const height = 3.1 + portraitFactor * 1.45;
+    const portraitFactor = this.getPortraitFactor(this.raceCamera.aspect);
+    const wideFactor = this.raceCamera.aspect > 1.85 ? THREE.MathUtils.clamp((this.raceCamera.aspect - 1.85) / 0.6, 0, 1) : 0;
+    const dist = 7.8 + portraitFactor * 4.6;
+    const height = 3.1 + portraitFactor * 1.9;
+    this.raceCamera.fov = 62 + portraitFactor * 22 + wideFactor * 4;
+    this.raceCamera.updateProjectionMatrix();
     _fwd.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
     this.camCurrentPos.copy(this.playerPos).addScaledVector(_fwd, -dist);
     this.camCurrentPos.y = Math.max(
       this.world.getGroundHeight(this.camCurrentPos.x, this.camCurrentPos.z) + 1.8,
       this.playerPos.y + height
     );
-    this.camCurrentLook.copy(this.playerPos).addScaledVector(_fwd, 10.0 - portraitFactor * 1.6);
-    this.camCurrentLook.y = this.playerPos.y + 1.4 - portraitFactor * 0.65;
+    this.camCurrentLook.copy(this.playerPos).addScaledVector(_fwd, 10.5 - portraitFactor * 1.0);
+    this.camCurrentLook.y = this.playerPos.y + 1.35 - portraitFactor * 0.45;
     this.raceCamera.position.copy(this.camCurrentPos);
     this.raceCamera.lookAt(this.camCurrentLook);
   }
@@ -638,6 +683,11 @@ export class ZdrGameEngine {
     this.audio.playUpgrade();
   }
 
+  public playStageUnlockSound(): void {
+    this.audio.unlock();
+    this.audio.playStageUnlock();
+  }
+
   public applyCustomization(paintHex: string, upgrades: PlayerUpgrades): void {
     this.paintHex = paintHex;
     this.upgrades = { ...upgrades };
@@ -719,12 +769,17 @@ export class ZdrGameEngine {
 
   private handleResize(): void {
     if (this.disposed) return;
-    const w = Math.max(1, this.container.clientWidth);
-    const h = Math.max(1, this.container.clientHeight);
-    this.raceCamera.aspect = w / h;
+    const rect = this.container.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width || this.container.clientWidth));
+    const h = Math.max(1, Math.round(rect.height || this.container.clientHeight));
+    const aspect = w / h;
+    const portraitFactor = this.getPortraitFactor(aspect);
+    const wideFactor = aspect > 1.85 ? THREE.MathUtils.clamp((aspect - 1.85) / 0.6, 0, 1) : 0;
+    this.raceCamera.aspect = aspect;
+    this.raceCamera.fov = 62 + portraitFactor * 22 + wideFactor * 4;
     this.raceCamera.updateProjectionMatrix();
-    this.applyGarageCameraFraming(w / h);
-    this.renderer.setSize(w, h);
+    this.applyGarageCameraFraming(aspect);
+    this.renderer.setSize(w, h, false);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -774,6 +829,44 @@ export class ZdrGameEngine {
     (sp.material as THREE.SpriteMaterial).opacity = 0.54;
   }
 
+  private spawnCoinFlash(pos: THREE.Vector3): void {
+    // Central bright golden halo flash
+    const halo = this.coinFlashPool[this.coinFlashCursor];
+    const haloSp = this.coinFlashSprites[this.coinFlashCursor];
+    this.coinFlashCursor = (this.coinFlashCursor + 1) % this.coinFlashPool.length;
+    halo.active = true;
+    halo.pos.copy(pos);
+    halo.vel.set(0, 1.4, 0);
+    halo.life = 0;
+    halo.maxLife = 0.42;
+    halo.sizeStart = 2.0;
+    halo.sizeEnd = 6.2;
+    haloSp.visible = true;
+    haloSp.position.copy(halo.pos);
+    haloSp.scale.setScalar(halo.sizeStart);
+    (haloSp.material as THREE.SpriteMaterial).opacity = 0.96;
+
+    // Radiating golden sparkle puffs
+    for (let s = 0; s < 5; s++) {
+      const p = this.coinFlashPool[this.coinFlashCursor];
+      const sp = this.coinFlashSprites[this.coinFlashCursor];
+      this.coinFlashCursor = (this.coinFlashCursor + 1) % this.coinFlashPool.length;
+      const angle = (s / 5) * Math.PI * 2 + Math.random() * 0.5;
+      const spd = 3.2 + Math.random() * 2.8;
+      p.active = true;
+      p.pos.copy(pos);
+      p.vel.set(Math.cos(angle) * spd, 2.5 + Math.random() * 3.0, Math.sin(angle) * spd);
+      p.life = 0;
+      p.maxLife = 0.46 + Math.random() * 0.16;
+      p.sizeStart = 0.85;
+      p.sizeEnd = 1.95;
+      sp.visible = true;
+      sp.position.copy(p.pos);
+      sp.scale.setScalar(p.sizeStart);
+      (sp.material as THREE.SpriteMaterial).opacity = 0.92;
+    }
+  }
+
   private updateParticles(dt: number): void {
     for (let i = 0; i < this.dustPool.length; i++) {
       const p = this.dustPool[i];
@@ -792,6 +885,25 @@ export class ZdrGameEngine {
       const sz = THREE.MathUtils.lerp(p.sizeStart, p.sizeEnd, k);
       sp.scale.setScalar(sz);
       (sp.material as THREE.SpriteMaterial).opacity = (1 - k) * (1 - k) * 0.52;
+    }
+
+    for (let i = 0; i < this.coinFlashPool.length; i++) {
+      const p = this.coinFlashPool[i];
+      if (!p.active) continue;
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.active = false;
+        this.coinFlashSprites[i].visible = false;
+        continue;
+      }
+      const k = p.life / p.maxLife;
+      p.pos.addScaledVector(p.vel, dt);
+      p.vel.multiplyScalar(Math.pow(0.22, dt));
+      const sp = this.coinFlashSprites[i];
+      sp.position.copy(p.pos);
+      const sz = THREE.MathUtils.lerp(p.sizeStart, p.sizeEnd, k);
+      sp.scale.setScalar(sz);
+      (sp.material as THREE.SpriteMaterial).opacity = (1 - k) * (1 - k) * 0.95;
     }
   }
 
@@ -1161,6 +1273,7 @@ export class ZdrGameEngine {
           c.respawnTimer = 28;
           c.mesh.visible = false;
           this.audio.playCoin();
+          this.spawnCoinFlash(c.position);
           this.callbacks.onCoinsEarned(25, 'coin');
           for (let p = 0; p < 3; p++) {
             this.spawnDust(c.position, (Math.random() - 0.5) * 4, 2 + Math.random() * 2, (Math.random() - 0.5) * 4, 0.7, 1.8);
@@ -1365,23 +1478,23 @@ export class ZdrGameEngine {
     _fwd.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
     _right.set(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
 
+    const portraitFactor = this.getPortraitFactor(this.raceCamera.aspect);
+    const wideFactor = this.raceCamera.aspect > 1.85 ? THREE.MathUtils.clamp((this.raceCamera.aspect - 1.85) / 0.6, 0, 1) : 0;
+
     if (this.mode === 'title') {
       const sway = Math.sin(this.elapsed * 0.32) * 3.4;
-      _vecA.copy(this.playerPos).addScaledVector(_fwd, -7.8).addScaledVector(_right, sway + 1.8);
-      _vecA.y = this.playerPos.y + 2.85 + Math.sin(this.elapsed * 0.5) * 0.35;
+      _vecA.copy(this.playerPos).addScaledVector(_fwd, -(7.8 + portraitFactor * 4.2)).addScaledVector(_right, sway + 1.8);
+      _vecA.y = this.playerPos.y + 2.85 + portraitFactor * 1.6 + Math.sin(this.elapsed * 0.5) * 0.35;
       _vecB.copy(this.playerPos).addScaledVector(_fwd, 14);
       _vecB.y = this.playerPos.y + 1.55;
       this.camCurrentPos.lerp(_vecA, Math.min(1, dt * 3));
       this.camCurrentLook.lerp(_vecB, Math.min(1, dt * 4));
-      this.raceCamera.fov = THREE.MathUtils.damp(this.raceCamera.fov, 54, 4, dt);
+      this.raceCamera.fov = THREE.MathUtils.damp(this.raceCamera.fov, 56 + portraitFactor * 20, 4, dt);
       this.raceCamera.updateProjectionMatrix();
       this.raceCamera.position.copy(this.camCurrentPos);
       this.raceCamera.lookAt(this.camCurrentLook);
       return;
     }
-
-    const isPortrait = this.raceCamera.aspect < 0.92;
-    const portraitFactor = isPortrait ? THREE.MathUtils.clamp((0.92 - this.raceCamera.aspect) / 0.48, 0, 1) : 0;
 
     if (this.cameraMode === 'hood') {
       _vecA.copy(this.playerPos).addScaledVector(_fwd, -0.15);
@@ -1393,16 +1506,16 @@ export class ZdrGameEngine {
     } else {
       const nitroPull = this.boostActive ? 1.05 : 0;
       const baseDist = this.cameraMode === 'far' ? 10.6 + nitroPull : 7.5 + clampedNorm * 1.45 + nitroPull;
-      const dist = baseDist + portraitFactor * 3.4;
+      const dist = baseDist + portraitFactor * 4.6;
       const baseHeight = this.cameraMode === 'far' ? 4.4 : 3.05 + clampedNorm * 0.28;
-      const height = baseHeight + portraitFactor * 1.45;
+      const height = baseHeight + portraitFactor * 1.9;
       _vecA.copy(this.playerPos).addScaledVector(_fwd, -dist).addScaledVector(_right, this.slipAngle * 1.55);
       const minCamY = this.world.getGroundHeight(_vecA.x, _vecA.z) + 1.65;
       _vecA.y = Math.max(minCamY, this.playerPos.y + height);
 
-      // Look lower/nearer in portrait mode so the buggy rests comfortably above bottom pedals
-      _vecB.copy(this.playerPos).addScaledVector(_fwd, 9.5 - portraitFactor * 1.6);
-      _vecB.y = this.playerPos.y + 1.45 - portraitFactor * 0.65;
+      // Look lower/nearer in portrait mode so the full buggy + road ahead + horizon stay framed cleanly
+      _vecB.copy(this.playerPos).addScaledVector(_fwd, 10.5 - portraitFactor * 1.0);
+      _vecB.y = this.playerPos.y + 1.35 - portraitFactor * 0.45;
 
       const dampK = this.cameraMode === 'far' ? 6.8 : 9.2;
       this.camCurrentPos.x = THREE.MathUtils.damp(this.camCurrentPos.x, _vecA.x, dampK, dt);
@@ -1414,11 +1527,11 @@ export class ZdrGameEngine {
       this.camCurrentLook.z = THREE.MathUtils.damp(this.camCurrentLook.z, _vecB.z, 12.5, dt);
     }
 
-    // Dramatic dynamic FOV widening with real speed + Nitro warp zoom
-    const baseFov = 60 + portraitFactor * 14;
-    const speedFovAdd = Math.pow(clampedNorm, 1.15) * 18;
-    const nitroFovAdd = this.boostActive ? 13.5 : Math.max(0, speedNorm - 1) * 11;
-    const targetFov = Math.min(104, baseFov + speedFovAdd + nitroFovAdd);
+    // Dramatic dynamic FOV widening with real speed + Nitro warp zoom + Portrait compensation
+    const baseFov = 62 + portraitFactor * 22 + wideFactor * 4;
+    const speedFovAdd = Math.pow(clampedNorm, 1.15) * 16;
+    const nitroFovAdd = this.boostActive ? 12.5 : Math.max(0, speedNorm - 1) * 10;
+    const targetFov = Math.min(108, baseFov + speedFovAdd + nitroFovAdd);
     this.raceCamera.fov = THREE.MathUtils.damp(this.raceCamera.fov, targetFov, this.boostActive ? 9 : 7, dt);
     this.raceCamera.updateProjectionMatrix();
 
@@ -1660,6 +1773,9 @@ export class ZdrGameEngine {
 
     for (let i = 0; i < this.dustSprites.length; i++) {
       this.dustSprites[i].material.dispose();
+    }
+    for (let i = 0; i < this.coinFlashSprites.length; i++) {
+      this.coinFlashSprites[i].material.dispose();
     }
     this.orbitControls.dispose();
     this.audio.dispose();

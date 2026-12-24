@@ -109,7 +109,15 @@ export interface TranslationPack {
     best: string;
     wrongWay: string;
     driftBonus: (amount: number) => string;
+    nextStage: (target: number) => string;
+    maxStage: string;
     keyLegend: [string, string, string, string, string];
+  };
+  celebration: {
+    badge: string;
+    unlockedTitle: (stageName: string) => string;
+    milestoneReached: (coins: number) => string;
+    entering: string;
   };
   banners: {
     go: (stageName: string) => string;
@@ -254,7 +262,15 @@ const AR: TranslationPack = {
     best: 'أفضل',
     wrongWay: 'الاتجاه المعاكس — عُد إلى المسار',
     driftBonus: (amount) => `انجراف +${amount} عملة`,
+    nextStage: (target) => `المرحلة التالية: ${target.toLocaleString('en-US')}`,
+    maxStage: 'أعلى مرحلة',
     keyLegend: ['WASD / ARROWS', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
+  },
+  celebration: {
+    badge: 'مرحلة جديدة',
+    unlockedTitle: (stageName) => `تم فتح مرحلة جديدة: ${stageName}!`,
+    milestoneReached: (coins) => `${coins.toLocaleString('en-US')} عملة`,
+    entering: 'جارٍ الانتقال إلى المسار الجديد...',
   },
   banners: {
     go: (stageName) => `${stageName} — انطلق!`,
@@ -399,7 +415,15 @@ const EN: TranslationPack = {
     best: 'BEST',
     wrongWay: 'WRONG WAY — TURN BACK',
     driftBonus: (amount) => `DRIFT +${amount} coins`,
+    nextStage: (target) => `NEXT STAGE: ${target.toLocaleString('en-US')}`,
+    maxStage: 'FINAL STAGE',
     keyLegend: ['WASD / ARROWS', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
+  },
+  celebration: {
+    badge: 'MILESTONE REACHED',
+    unlockedTitle: (stageName) => `NEW STAGE UNLOCKED: ${stageName.toUpperCase()}!`,
+    milestoneReached: (coins) => `${coins.toLocaleString('en-US')} COINS`,
+    entering: 'Entering next track...',
   },
   banners: {
     go: (stageName) => `${stageName} — GO!`,
@@ -544,7 +568,15 @@ const FR: TranslationPack = {
     best: 'MEILLEUR',
     wrongWay: 'MAUVAIS SENS — DEMI-TOUR',
     driftBonus: (amount) => `DRIFT +${amount} pièces`,
+    nextStage: (target) => `PROCHAIN : ${target.toLocaleString('en-US')}`,
+    maxStage: 'ÉTAPE FINALE',
     keyLegend: ['WASD / FLÈCHES', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
+  },
+  celebration: {
+    badge: 'NOUVEAU PALIER',
+    unlockedTitle: (stageName) => `NOUVEAU CIRCUIT : ${stageName.toUpperCase()} !`,
+    milestoneReached: (coins) => `${coins.toLocaleString('en-US')} PIÈCES`,
+    entering: 'Transition vers le circuit...',
   },
   banners: {
     go: (stageName) => `${stageName} — PARTIR !`,
@@ -689,7 +721,15 @@ const ES: TranslationPack = {
     best: 'MEJOR',
     wrongWay: 'DIRECCIÓN CONTRARIA',
     driftBonus: (amount) => `DRIFT +${amount} monedas`,
+    nextStage: (target) => `SIGUIENTE: ${target.toLocaleString('en-US')}`,
+    maxStage: 'ETAPA FINAL',
     keyLegend: ['WASD / FLECHAS', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
+  },
+  celebration: {
+    badge: 'NUEVO HITO',
+    unlockedTitle: (stageName) => `NUEVA PISTA: ${stageName.toUpperCase()}!`,
+    milestoneReached: (coins) => `${coins.toLocaleString('en-US')} MONEDAS`,
+    entering: 'Entrando a la pista...',
   },
   banners: {
     go: (stageName) => `${stageName} — ¡YA!`,

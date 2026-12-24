@@ -1,18 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, ChevronLeft, ChevronRight, RotateCcw, Trophy, Volume2, VolumeX, Wrench, Zap } from 'lucide-react';
-import type { HudSnapshot, TouchInputState } from '../game/types';
+import { getNextStageMilestone, getStageDef, getStageForScore, getStageIndex, type HudSnapshot, type StageId, STAGES, type TouchInputState } from '../game/types';
 import { ZdrEmblem } from './ZdrEmblem';
 import { useI18n } from '../i18n';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
+  stageId: StageId;
   coins: number;
+  totalCoinsEarned: number;
   claimableCount: number;
   steerMode: 'drag' | 'btns';
   autoGas: boolean;
   minimapRef: React.RefObject<HTMLCanvasElement | null>;
   onOpenGarage: () => void;
-  onOpenStages?: () => void;
   onOpenChallenges: () => void;
   onToggleSteerMode: () => void;
   onToggleAutoGas: () => void;
@@ -36,7 +37,9 @@ function formatLapTime(sec: number): string {
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
+  stageId,
   coins,
+  totalCoinsEarned,
   claimableCount,
   steerMode,
   autoGas,
@@ -51,6 +54,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onTouchChange,
 }) => {
   const { t } = useI18n();
+  const effectiveScore = Math.max(totalCoinsEarned, getStageDef(stageId).milestoneCoins);
+  const effectiveStageIdx = Math.max(
+    getStageIndex(stageId),
+    getStageIndex(getStageForScore(effectiveScore).id)
+  );
+  const effectiveStageId = STAGES[effectiveStageIdx].id;
+  const nextMilestone = getNextStageMilestone(effectiveStageId, effectiveScore);
   // Multi-touch registry for pedals, nitro & button steering
   const activePointersRef = useRef<Map<number, DigitalTouchKey>>(new Map());
   const steerPadRef = useRef<HTMLDivElement | null>(null);
@@ -311,7 +321,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   return (
     <div
       dir="ltr"
-      className="absolute inset-0 w-full h-full max-w-full max-h-full overflow-hidden z-10 pointer-events-none flex flex-col justify-between pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] pt-[max(16px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))] sm:p-5 sm:pb-[max(20px,env(safe-area-inset-bottom))] sm:pt-[max(16px,env(safe-area-inset-top))]"
+      className="hud-root box-border absolute inset-0 w-full h-full max-w-[100vw] max-h-[100dvh] overflow-hidden z-10 pointer-events-none flex flex-col justify-between pl-[max(8px,env(safe-area-inset-left))] pr-[max(8px,env(safe-area-inset-right))] pt-[max(10px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] sm:p-5 sm:pb-[max(20px,env(safe-area-inset-bottom))] sm:pt-[max(16px,env(safe-area-inset-top))]"
     >
       {/* Subtle Anime/Arcade White Edge Speed Lines (center stays 100% clear) */}
       {speedLinesOpacity > 0.02 && (
@@ -395,11 +405,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
       )}
-      {/* Top Row: Radar (Left), ZDR + GARAGE/TRACKS (Center), Coins & Speedometer (Right) */}
-      <div className="relative z-10 flex items-start justify-between gap-1 sm:gap-2 w-full min-w-0">
+      {/* Top Row: Radar (Left), ZDR + GARAGE/Controls (Center), Coins & Speedometer (Right) */}
+      <div className="hud-top-row relative z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1 sm:gap-2 w-full max-w-full min-w-0">
         {/* Top-Left: Circular Live Radar Minimap + Stage & Lap Timer */}
-        <div className="flex flex-col items-center gap-0.5 sm:gap-1 shrink-0">
-          <div className="relative w-[56px] h-[56px] min-[380px]:w-[64px] min-[380px]:h-[64px] sm:w-28 sm:h-28 rounded-full border-2 sm:border-[3px] border-amber-200/75 bg-stone-900 overflow-hidden shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+        <div className="flex flex-col items-center gap-0.5 sm:gap-1 shrink-0 min-w-0">
+          <div className="relative w-[clamp(48px,14vw,64px)] h-[clamp(48px,14vw,64px)] sm:w-28 sm:h-28 rounded-full border-2 sm:border-[3px] border-amber-200/75 bg-stone-900 overflow-hidden shadow-[0_8px_24px_rgba(0,0,0,0.5)] shrink-0">
             <canvas
               ref={minimapRef}
               width={112}
@@ -407,82 +417,84 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               className="w-full h-full block"
             />
           </div>
-          <div className="flex flex-col items-center leading-tight">
-            <span className="text-[9px] sm:text-[11px] font-display font-bold text-amber-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap">
+          <div className="flex flex-col items-center leading-tight max-w-[clamp(56px,18vw,78px)] sm:max-w-none">
+            <span className="text-[clamp(8px,2.3vw,10px)] sm:text-[11px] font-display font-bold text-amber-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap">
               L{hud.lap} · {formatLapTime(hud.lapTimeSec)}
             </span>
             {hud.bestLapSec !== null ? (
-              <span className="text-[8px] sm:text-[9px] font-mono-num text-amber-300/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap">
+              <span className="text-[7.5px] sm:text-[9px] font-mono-num text-amber-300/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap truncate max-w-full">
                 {t.hud.best} {formatLapTime(hud.bestLapSec)}
               </span>
             ) : (
-              <span className="text-[8px] font-display font-bold tracking-wider uppercase text-stone-200/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] max-w-[70px] sm:max-w-none truncate">
-                {t.stages.names[hud.stageId].primary}
+              <span className="text-[7.5px] sm:text-[8.5px] font-display font-bold tracking-wider uppercase text-stone-200/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] max-w-full truncate">
+                {t.stages.names[effectiveStageId].primary}
               </span>
             )}
           </div>
         </div>
 
-        {/* Top-Center: ZDR Emblem + GARAGE / Challenges + Utility Icons */}
-        <div className="flex flex-col items-center pt-0.5 pointer-events-auto min-w-0 shrink">
-          <ZdrEmblem size="sm" />
-          <div className="mt-1 sm:mt-1.5 flex items-center gap-1 flex-nowrap">
+        {/* Top-Center: ZDR Emblem + GARAGE / Challenges + Utility Icons + Mode Toggles */}
+        <div className="flex flex-col items-center pt-0.5 pointer-events-auto min-w-0 w-full overflow-hidden">
+          <div className="max-w-full scale-[0.86] min-[420px]:scale-95 sm:scale-100 origin-top">
+            <ZdrEmblem size="sm" />
+          </div>
+          <div className="mt-0.5 sm:mt-1.5 flex items-center justify-center gap-1 flex-wrap max-w-full">
             <button
               type="button"
               onClick={onOpenGarage}
-              className="hud-panel-subtle hover:border-amber-400/70 px-1.5 min-[380px]:px-2 sm:px-3 py-1 rounded-full text-[8.5px] min-[380px]:text-[9px] sm:text-[11px] font-display font-bold text-amber-200 flex items-center gap-0.5 min-[380px]:gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              className="hud-panel-subtle hover:border-amber-400/70 px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[clamp(8px,2.2vw,10px)] sm:text-[11px] font-display font-bold text-amber-200 flex items-center gap-0.5 sm:gap-1 transition-colors cursor-pointer whitespace-nowrap shrink min-w-0"
             >
-              <Wrench className="w-2.5 h-2.5 min-[380px]:w-3 min-[380px]:h-3 shrink-0" />
+              <Wrench className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
               <span>{t.hud.garage}</span>
             </button>
             <button
               type="button"
               onClick={onOpenChallenges}
               aria-label={t.hud.challengesAria}
-              className="hud-panel-subtle hover:border-amber-400/60 px-1.5 sm:px-2 py-1 rounded-full text-[8.5px] min-[380px]:text-[9px] sm:text-[11px] font-bold text-stone-100 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              className="hud-panel-subtle hover:border-amber-400/60 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full text-[clamp(8px,2.2vw,10px)] sm:text-[11px] font-bold text-stone-100 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Trophy className="w-3 h-3 text-amber-400 shrink-0" />
+              <Trophy className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-400 shrink-0" />
               {claimableCount > 0 && (
-                <span className="font-mono-num text-[9px] font-black text-amber-950 bg-amber-400 px-1 rounded">
+                <span className="font-mono-num text-[8.5px] sm:text-[9px] font-black text-amber-950 bg-amber-400 px-1 rounded">
                   {claimableCount}
                 </span>
               )}
             </button>
           </div>
-          <div className="mt-1 flex items-center gap-1">
+          <div className="mt-0.5 sm:mt-1 flex items-center justify-center gap-1 shrink-0">
             <button
               type="button"
               onClick={onCycleCamera}
               title={t.hud.camTitle(camLabel)}
               aria-label={t.hud.camAria}
-              className="hud-panel-subtle w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
+              className="hud-panel-subtle w-5 h-5 min-[400px]:w-6 min-[400px]:h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
             >
-              <Camera className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <Camera className="w-2.5 h-2.5 min-[400px]:w-3 min-[400px]:h-3 sm:w-3.5 sm:h-3.5" />
             </button>
             <button
               type="button"
               onClick={onResetTrack}
               title={t.hud.resetTitle}
               aria-label={t.hud.resetAria}
-              className="hud-panel-subtle w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
+              className="hud-panel-subtle w-5 h-5 min-[400px]:w-6 min-[400px]:h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <RotateCcw className="w-2.5 h-2.5 min-[400px]:w-3 min-[400px]:h-3 sm:w-3.5 sm:h-3.5" />
             </button>
             <button
               type="button"
               onClick={onToggleMute}
               title={hud.muted ? t.hud.unmuteTitle : t.hud.muteTitle}
               aria-label={hud.muted ? t.hud.unmuteAria : t.hud.muteAria}
-              className="hud-panel-subtle w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
+              className="hud-panel-subtle w-5 h-5 min-[400px]:w-6 min-[400px]:h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-stone-200 hover:text-amber-300 transition-colors cursor-pointer"
             >
-              {hud.muted ? <VolumeX className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> : <Volume2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
+              {hud.muted ? <VolumeX className="w-2.5 h-2.5 min-[400px]:w-3 min-[400px]:h-3 sm:w-3.5 sm:h-3.5" /> : <Volume2 className="w-2.5 h-2.5 min-[400px]:w-3 min-[400px]:h-3 sm:w-3.5 sm:h-3.5" />}
             </button>
           </div>
-          <div className="mt-1 flex items-center gap-1 flex-nowrap">
+          <div className="mt-0.5 sm:mt-1 flex items-center justify-center gap-1 flex-wrap max-w-full">
             <button
               type="button"
               onClick={onToggleSteerMode}
-              className={`bg-[rgba(20,20,20,0.85)] border shadow-[0_2px_10px_rgba(0,0,0,0.55)] px-2 sm:px-2.5 py-0.5 rounded-full text-[7.5px] min-[380px]:text-[8px] sm:text-[9.5px] font-display font-bold tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+              className={`bg-[rgba(20,20,20,0.85)] border shadow-[0_2px_10px_rgba(0,0,0,0.55)] px-1.5 sm:px-2.5 py-0.5 rounded-full text-[clamp(6.8px,1.95vw,8.5px)] sm:text-[9.5px] font-display font-bold tracking-wider transition-colors cursor-pointer whitespace-nowrap leading-tight ${
                 steerMode === 'drag'
                   ? 'border-amber-300/75 text-amber-200'
                   : 'border-white/40 text-white'
@@ -493,7 +505,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               onClick={onToggleAutoGas}
-              className={`bg-[rgba(20,20,20,0.85)] border shadow-[0_2px_10px_rgba(0,0,0,0.55)] px-2 sm:px-2.5 py-0.5 rounded-full text-[7.5px] min-[380px]:text-[8px] sm:text-[9.5px] font-display font-bold tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+              className={`bg-[rgba(20,20,20,0.85)] border shadow-[0_2px_10px_rgba(0,0,0,0.55)] px-1.5 sm:px-2.5 py-0.5 rounded-full text-[clamp(6.8px,1.95vw,8.5px)] sm:text-[9.5px] font-display font-bold tracking-wider transition-colors cursor-pointer whitespace-nowrap leading-tight ${
                 autoGas
                   ? 'border-amber-400/85 text-amber-300'
                   : 'border-white/40 text-white'
@@ -504,21 +516,44 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         </div>
 
-        {/* Top-Right: Coins + Circular KM/H Tachometer & 1/8 Rank */}
-        <div className="flex flex-col items-end gap-1 sm:gap-1.5 shrink-0">
-          <div className="hud-panel-subtle px-2 sm:px-3 py-0.5 sm:py-1 rounded-full flex items-center gap-1 sm:gap-1.5">
-            <span className="font-mono-num text-[11px] sm:text-sm font-bold text-amber-300">
+        {/* Top-Right: Coins + Next Stage Milestone Bar + Circular KM/H Tachometer & 1/8 Rank */}
+        <div className="flex flex-col items-end gap-0.5 sm:gap-1.5 shrink-0 min-w-0 max-w-[clamp(76px,25vw,108px)] sm:max-w-none">
+          <div className="hud-panel-subtle px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-full flex items-center gap-1 sm:gap-1.5 max-w-full">
+            <span className="font-mono-num text-[clamp(10px,2.8vw,12px)] sm:text-sm font-bold text-amber-300 truncate">
               {coins.toLocaleString('en-US')}
             </span>
             <span
-              className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-amber-400 border border-amber-200 inline-flex items-center justify-center text-[9px] sm:text-[10px] font-black text-amber-950"
+              className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-amber-400 border border-amber-200 inline-flex items-center justify-center text-[8.5px] sm:text-[10px] font-black text-amber-950 shrink-0"
               aria-hidden="true"
             >
               $
             </span>
           </div>
 
-          <div className="relative w-[56px] h-[56px] min-[380px]:w-[64px] min-[380px]:h-[64px] sm:w-28 sm:h-28 rounded-full bg-[#120e0b]/92 border-2 sm:border-[2.5px] border-stone-400/50 shadow-[0_8px_24px_rgba(0,0,0,0.55)] flex items-center justify-center">
+          <div
+            dir={t.dir}
+            className="bg-[rgba(20,20,20,0.85)] border border-amber-300/35 shadow-[0_2px_10px_rgba(0,0,0,0.5)] px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-lg flex flex-col gap-0.5 w-full max-w-[clamp(76px,25vw,108px)] sm:w-auto sm:min-w-[116px] sm:max-w-none"
+          >
+            {nextMilestone ? (
+              <>
+                <span className="text-[clamp(6.5px,1.8vw,8px)] sm:text-[8.5px] font-display font-bold tracking-wide text-amber-200 leading-none whitespace-nowrap truncate">
+                  {t.hud.nextStage(nextMilestone.target)}
+                </span>
+                <div className="w-full h-1 sm:h-1.5 bg-white/15 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-[width] duration-200"
+                    style={{ width: `${Math.round(nextMilestone.ratio * 100)}%` }}
+                  />
+                </div>
+              </>
+            ) : (
+              <span className="text-[clamp(6.5px,1.8vw,8px)] sm:text-[8.5px] font-display font-bold tracking-wide text-amber-300 leading-none text-center whitespace-nowrap truncate">
+                {t.hud.maxStage}
+              </span>
+            )}
+          </div>
+
+          <div className="relative w-[clamp(50px,14.5vw,64px)] h-[clamp(50px,14.5vw,64px)] sm:w-28 sm:h-28 rounded-full bg-[#120e0b]/92 border-2 sm:border-[2.5px] border-stone-400/50 shadow-[0_8px_24px_rgba(0,0,0,0.55)] flex items-center justify-center shrink-0">
             <svg viewBox="0 0 110 110" className="w-full h-full -rotate-[225deg]" aria-hidden="true">
               <circle
                 cx="55"
@@ -544,10 +579,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </svg>
 
             <div className="absolute inset-0 flex flex-col items-center justify-center pt-0.5 sm:pt-1">
-              <span className="font-display font-bold italic text-base sm:text-3xl leading-none text-white font-mono-num">
+              <span className="font-display font-bold italic text-[clamp(13px,4vw,17px)] sm:text-3xl leading-none text-white font-mono-num">
                 {hud.speedKmh}
               </span>
-              <span className="text-[6.5px] sm:text-[10px] font-display font-bold tracking-wider text-amber-400 mt-0.5">
+              <span className="text-[clamp(5.5px,1.65vw,7px)] sm:text-[10px] font-display font-bold tracking-wider text-amber-400 mt-0.5 leading-none">
                 KM/H · G{hud.gear}
               </span>
               <div className="w-7 sm:w-12 h-1 sm:h-1.5 bg-stone-700/90 rounded-sm overflow-hidden mt-0.5 sm:mt-1">
@@ -607,8 +642,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       )}
 
       {/* Bottom Controls Row: Touch-Drag Hint or Classic Steering Buttons | Desktop Pill Hints | Side-by-side BRAKE + GAS with circular NITRO above GAS */}
-      <div className="relative z-10 flex items-end justify-between gap-2 w-full min-w-0 shrink-0">
+      <div className="hud-bottom-row relative z-10 flex items-end justify-between gap-2 w-full min-w-0 shrink-0">
         {/* Left Side: Classic Slide Steering Buttons OR subtle Touch-Drag cue */}
+        <div className="hud-bottom-left flex items-end shrink-0">
         {steerMode === 'btns' ? (
           <div
             ref={steerPadRef}
@@ -645,6 +681,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <ChevronRight className="w-3.5 h-3.5 text-amber-300" />
           </div>
         )}
+        </div>
 
         {/* Desktop-only Keyboard Legend inside a dark semi-transparent pill bar */}
         <div className="desktop-key-hints items-center gap-2.5 px-4 py-1.5 mb-1 rounded-full bg-black/78 border border-white/15 shadow-[0_6px_20px_rgba(0,0,0,0.5)] text-[10.5px] font-display font-semibold tracking-wider text-stone-100 whitespace-nowrap">
@@ -660,7 +697,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         {/* Right Side: BRAKE side-by-side left of tall/wide GAS, glowing circular NITRO directly above GAS */}
-        <div className="flex items-end gap-2 min-[380px]:gap-2.5 sm:gap-3 pointer-events-auto touch-none shrink-0">
+        <div className="hud-bottom-right flex items-end gap-2 min-[380px]:gap-2.5 sm:gap-3 pointer-events-auto touch-none shrink-0">
           {/* BRAKE sits beside GAS to prevent accidental braking */}
           <button
             type="button"

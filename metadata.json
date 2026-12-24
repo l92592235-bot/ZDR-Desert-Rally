@@ -1,0 +1,6 @@
+{
+  "name": "ZDR - رالي الصحراء المفتوح",
+  "description": "لعبة سباق رالي صحراوي ثلاثية الأبعاد بمركبات الكثبان، الانجراف الرملي، ورشة تجهيز المركبات، والتحديات اليومية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

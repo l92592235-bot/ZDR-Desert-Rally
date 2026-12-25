@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, ChevronLeft, ChevronRight, RotateCcw, Trophy, Volume2, VolumeX, Wrench, Zap } from 'lucide-react';
-import { getNextStageMilestone, getStageDef, getStageForScore, getStageIndex, type HudSnapshot, type StageId, STAGES, type TouchInputState } from '../game/types';
+import { getStageRotationProgress, type HudSnapshot, type StageId, type TouchInputState } from '../game/types';
 import { ZdrEmblem } from './ZdrEmblem';
 import { useI18n } from '../i18n';
 
@@ -8,7 +8,9 @@ interface HudOverlayProps {
   hud: HudSnapshot;
   stageId: StageId;
   coins: number;
-  totalCoinsEarned: number;
+  stageCoinsEarned: number;
+  stageLapsCompleted: number;
+  stageCycle: number;
   claimableCount: number;
   steerMode: 'drag' | 'btns';
   autoGas: boolean;
@@ -39,7 +41,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
   stageId,
   coins,
-  totalCoinsEarned,
+  stageCoinsEarned,
+  stageLapsCompleted,
+  stageCycle,
   claimableCount,
   steerMode,
   autoGas,
@@ -54,13 +58,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onTouchChange,
 }) => {
   const { t } = useI18n();
-  const effectiveScore = Math.max(totalCoinsEarned, getStageDef(stageId).milestoneCoins);
-  const effectiveStageIdx = Math.max(
-    getStageIndex(stageId),
-    getStageIndex(getStageForScore(effectiveScore).id)
+  const effectiveStageId = stageId;
+  const rotationProgress = getStageRotationProgress(
+    stageId,
+    stageCoinsEarned,
+    stageLapsCompleted,
+    stageCycle
   );
-  const effectiveStageId = STAGES[effectiveStageIdx].id;
-  const nextMilestone = getNextStageMilestone(effectiveStageId, effectiveScore);
   // Multi-touch registry for pedals, nitro & button steering
   const activePointersRef = useRef<Map<number, DigitalTouchKey>>(new Map());
   const steerPadRef = useRef<HTMLDivElement | null>(null);
@@ -534,23 +538,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             dir={t.dir}
             className="bg-[rgba(20,20,20,0.85)] border border-amber-300/35 shadow-[0_2px_10px_rgba(0,0,0,0.5)] px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-lg flex flex-col gap-0.5 w-full max-w-[clamp(76px,25vw,108px)] sm:w-auto sm:min-w-[116px] sm:max-w-none"
           >
-            {nextMilestone ? (
-              <>
-                <span className="text-[clamp(6.5px,1.8vw,8px)] sm:text-[8.5px] font-display font-bold tracking-wide text-amber-200 leading-none whitespace-nowrap truncate">
-                  {t.hud.nextStage(nextMilestone.target)}
-                </span>
-                <div className="w-full h-1 sm:h-1.5 bg-white/15 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-[width] duration-200"
-                    style={{ width: `${Math.round(nextMilestone.ratio * 100)}%` }}
-                  />
-                </div>
-              </>
-            ) : (
-              <span className="text-[clamp(6.5px,1.8vw,8px)] sm:text-[8.5px] font-display font-bold tracking-wide text-amber-300 leading-none text-center whitespace-nowrap truncate">
-                {t.hud.maxStage}
-              </span>
-            )}
+            <span className="text-[clamp(6.5px,1.8vw,8px)] sm:text-[8.5px] font-mono-num font-bold tracking-wide text-amber-200 leading-none whitespace-nowrap truncate text-center">
+              {t.hud.nextRotationGoal(
+                rotationProgress.coinsCurrent,
+                rotationProgress.coinsTarget,
+                rotationProgress.lapsCurrent,
+                rotationProgress.lapsTarget
+              )}
+            </span>
+            <div className="w-full h-1 sm:h-1.5 bg-white/15 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-[width] duration-200"
+                style={{ width: `${Math.round(rotationProgress.ratio * 100)}%` }}
+              />
+            </div>
           </div>
 
           <div className="relative w-[clamp(50px,14.5vw,64px)] h-[clamp(50px,14.5vw,64px)] sm:w-28 sm:h-28 rounded-full bg-[#120e0b]/92 border-2 sm:border-[2.5px] border-stone-400/50 shadow-[0_8px_24px_rgba(0,0,0,0.55)] flex items-center justify-center shrink-0">

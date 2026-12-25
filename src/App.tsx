@@ -14,8 +14,7 @@ import { getActiveTranslations, useI18n } from './i18n';
 import {
   CHALLENGE_DEFS,
   type GameMode,
-  getStageForScore,
-  getStageIndex,
+  getNextRotationStage,
   getUpgradeCost,
   type HudSnapshot,
   loadSavedState,
@@ -23,8 +22,9 @@ import {
   PAINT_OPTIONS,
   persistSavedState,
   type SavedState,
+  STAGE_ROTATION_COINS,
+  STAGE_ROTATION_LAPS,
   type StageId,
-  STAGES,
   type TouchInputState,
   type UpgradeKey,
 } from './game/types';
@@ -78,9 +78,12 @@ export default function App() {
     stageId: StageId;
     milestoneCoins: number;
     key: number;
+    reason: 'coins' | 'laps';
+    lapsCompleted: number;
+    cycle: number;
   } | null>(null);
   const celebrationKeyRef = useRef(0);
-  const pendingTransitionStageRef = useRef<StageId | null>(null);
+  const pendingTransitionStageRef = useRef<{ stageId: StageId; cycle: number } | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const celebrationTimerRef = useRef<number | null>(null);
 
@@ -117,42 +120,52 @@ export default function App() {
     setSaved(next);
   }, []);
 
-  const triggerStageAdvance = useCallback((targetStageId: StageId, milestoneCoins: number) => {
-    if (transitionTimerRef.current !== null) {
-      window.clearTimeout(transitionTimerRef.current);
-      transitionTimerRef.current = null;
-    }
-    if (celebrationTimerRef.current !== null) {
-      window.clearTimeout(celebrationTimerRef.current);
-      celebrationTimerRef.current = null;
-    }
-    pendingTransitionStageRef.current = targetStageId;
-    celebrationKeyRef.current += 1;
-    const nextKey = celebrationKeyRef.current;
+  const triggerStageAdvance = useCallback(
+    (targetStageId: StageId, milestoneCoins: number, cycle: number, reason: 'coins' | 'laps', lapsCompleted: number) => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
+      }
+      if (celebrationTimerRef.current !== null) {
+        window.clearTimeout(celebrationTimerRef.current);
+        celebrationTimerRef.current = null;
+      }
+      pendingTransitionStageRef.current = { stageId: targetStageId, cycle };
+      celebrationKeyRef.current += 1;
+      const nextKey = celebrationKeyRef.current;
 
-    setCelebration({
-      stageId: targetStageId,
-      milestoneCoins,
-      key: nextKey,
-    });
-    engineRef.current?.playStageUnlockSound();
+      setCelebration({
+        stageId: targetStageId,
+        milestoneCoins,
+        key: nextKey,
+        reason,
+        lapsCompleted,
+        cycle,
+      });
+      engineRef.current?.playStageUnlockSound();
 
-    // Smoothly transition into the new environment during the celebration finale
-    transitionTimerRef.current = window.setTimeout(() => {
-      transitionTimerRef.current = null;
-      const stageToLoad = pendingTransitionStageRef.current;
-      pendingTransitionStageRef.current = null;
-      if (!stageToLoad) return;
-      setStageFadeKey((k) => k + 1);
-      engineRef.current?.setStage(stageToLoad, savedRef.current.stageBestLaps[stageToLoad] ?? null);
-    }, 1800);
+      // Smoothly transition into the new environment during the celebration finale
+      transitionTimerRef.current = window.setTimeout(() => {
+        transitionTimerRef.current = null;
+        const pending = pendingTransitionStageRef.current;
+        pendingTransitionStageRef.current = null;
+        if (!pending) return;
+        setStageFadeKey((k) => k + 1);
+        engineRef.current?.setStage(
+          pending.stageId,
+          savedRef.current.stageBestLaps[pending.stageId] ?? null,
+          pending.cycle
+        );
+      }, 1800);
 
-    // Clear celebration overlay after full 2.5s
-    celebrationTimerRef.current = window.setTimeout(() => {
-      celebrationTimerRef.current = null;
-      setCelebration((cur) => (cur?.key === nextKey ? null : cur));
-    }, 2500);
-  }, []);
+      // Clear celebration overlay after full 2.5s
+      celebrationTimerRef.current = window.setTimeout(() => {
+        celebrationTimerRef.current = null;
+        setCelebration((cur) => (cur?.key === nextKey ? null : cur));
+      }, 2500);
+    },
+    []
+  );
 
   useEffect(() => {
     return () => {
@@ -178,9 +191,13 @@ export default function App() {
       engine = new ZdrGameEngine(mount, savedRef.current, {
         onHudUpdate: (nextHud) => setHud(nextHud),
         onCoinsEarned: (amount, source) => {
-          const unlockHolder: { value: { id: StageId; milestoneCoins: number } | null } = { value: null };
+          const advanceHolder: {
+            value: { id: StageId; milestoneCoins: number; cycle: number; reason: 'coins'; lapsCompleted: number } | null;
+          } = { value: null };
+          const alreadyTransitioning = pendingTransitionStageRef.current !== null;
           commitSave((prev) => {
-            const nextTotalEarned = prev.totalCoinsEarned + Math.max(0, amount);
+            const earned = Math.max(0, amount);
+            const nextTotalEarned = prev.totalCoinsEarned + earned;
             const nextCoinsCollected = source === 'coin' ? prev.trackCoinsCollected + 1 : prev.trackCoinsCollected;
             const nextChallenges = { ...prev.challenges };
             if (source === 'coin') {
@@ -194,16 +211,26 @@ export default function App() {
                 engineRef.current?.showToastBanner(getActiveTranslations().banners.coinChallengeDone);
               }
             }
-            const curIdx = getStageIndex(prev.selectedStageId);
-            const targetStage = getStageForScore(nextTotalEarned);
-            const targetIdx = getStageIndex(targetStage.id);
             let nextSelectedStageId = prev.selectedStageId;
             let nextUnlockedStages = prev.unlockedStages;
-            if (targetIdx > curIdx) {
-              nextSelectedStageId = targetStage.id;
-              const idsUpToTarget = STAGES.slice(0, targetIdx + 1).map((s) => s.id);
-              nextUnlockedStages = Array.from(new Set([...prev.unlockedStages, ...idsUpToTarget]));
-              unlockHolder.value = { id: targetStage.id, milestoneCoins: targetStage.milestoneCoins };
+            let nextStageCycle = prev.stageCycle;
+            let nextStageCoins = alreadyTransitioning ? prev.stageCoinsEarned : prev.stageCoinsEarned + earned;
+            let nextStageLaps = prev.stageLapsCompleted;
+
+            if (!alreadyTransitioning && nextStageCoins >= STAGE_ROTATION_COINS) {
+              const { stage: nextStage, wrapped } = getNextRotationStage(prev.selectedStageId);
+              nextSelectedStageId = nextStage.id;
+              nextUnlockedStages = Array.from(new Set([...prev.unlockedStages, nextStage.id]));
+              if (wrapped) nextStageCycle += 1;
+              nextStageCoins = 0;
+              nextStageLaps = 0;
+              advanceHolder.value = {
+                id: nextStage.id,
+                milestoneCoins: STAGE_ROTATION_COINS,
+                cycle: nextStageCycle,
+                reason: 'coins',
+                lapsCompleted: prev.stageLapsCompleted,
+              };
             }
             return {
               ...prev,
@@ -213,10 +240,19 @@ export default function App() {
               unlockedStages: nextUnlockedStages,
               trackCoinsCollected: nextCoinsCollected,
               challenges: nextChallenges,
+              stageCycle: nextStageCycle,
+              stageCoinsEarned: nextStageCoins,
+              stageLapsCompleted: nextStageLaps,
             };
           });
-          if (unlockHolder.value) {
-            triggerStageAdvance(unlockHolder.value.id, unlockHolder.value.milestoneCoins);
+          if (advanceHolder.value) {
+            triggerStageAdvance(
+              advanceHolder.value.id,
+              advanceHolder.value.milestoneCoins,
+              advanceHolder.value.cycle,
+              advanceHolder.value.reason,
+              advanceHolder.value.lapsCompleted
+            );
           }
         },
         onProgressTick: (deltaDistM, currentDriftMult, speedKmh, lapWin, completedLapSec) => {
@@ -241,6 +277,26 @@ export default function App() {
             nextStageWins = { ...cur.stageWins, [stageId]: (cur.stageWins[stageId] ?? 0) + 1 };
           }
 
+          let nextSelectedStageId = cur.selectedStageId;
+          let nextUnlockedStages = cur.unlockedStages;
+          let nextStageCycle = cur.stageCycle;
+          let nextStageCoins = cur.stageCoinsEarned;
+          let nextStageLaps = cur.stageLapsCompleted;
+          let advanceTarget: { id: StageId; cycle: number } | null = null;
+
+          if (completedLapSec !== null && pendingTransitionStageRef.current === null) {
+            nextStageLaps += 1;
+            if (nextStageLaps >= STAGE_ROTATION_LAPS) {
+              const { stage: nextStage, wrapped } = getNextRotationStage(cur.selectedStageId);
+              nextSelectedStageId = nextStage.id;
+              nextUnlockedStages = Array.from(new Set([...cur.unlockedStages, nextStage.id]));
+              if (wrapped) nextStageCycle += 1;
+              nextStageCoins = 0;
+              nextStageLaps = 0;
+              advanceTarget = { id: nextStage.id, cycle: nextStageCycle };
+            }
+          }
+
           const prevCh = cur.challenges;
           const duneVal = Math.min(500, nextDist);
           const driftVal = Math.min(20, Math.round(nextDrift * 10));
@@ -260,12 +316,17 @@ export default function App() {
 
           const updated: SavedState = {
             ...cur,
+            selectedStageId: nextSelectedStageId,
+            unlockedStages: nextUnlockedStages,
             totalDistance: nextDist,
             bestDriftMult: nextDrift,
             maxSpeedReached: nextMaxSpd,
             firstPlaceWins: nextWins,
             stageBestLaps: nextStageBestLaps,
             stageWins: nextStageWins,
+            stageCycle: nextStageCycle,
+            stageCoinsEarned: nextStageCoins,
+            stageLapsCompleted: nextStageLaps,
             challenges: {
               ...prevCh,
               dune_explorer: { value: duneVal, claimed: prevCh.dune_explorer?.claimed ?? false },
@@ -280,6 +341,7 @@ export default function App() {
           const hitMilestone =
             lapWin ||
             completedLapSec !== null ||
+            advanceTarget !== null ||
             (duneVal >= 500 && (prevCh.dune_explorer?.value ?? 0) < 500) ||
             (driftVal >= 20 && (prevCh.drift_master?.value ?? 10) < 20) ||
             (speedVal >= 165 && (prevCh.top_speed?.value ?? 0) < 165);
@@ -288,6 +350,16 @@ export default function App() {
             lastPersistAt = now;
             persistSavedState(updated);
             setSaved(updated);
+          }
+
+          if (advanceTarget) {
+            triggerStageAdvance(
+              advanceTarget.id,
+              STAGE_ROTATION_COINS,
+              advanceTarget.cycle,
+              'laps',
+              STAGE_ROTATION_LAPS
+            );
           }
         },
         onContextLost: (lost) => setContextLost(lost),
@@ -405,19 +477,30 @@ export default function App() {
       const prog = savedRef.current.challenges[id];
       if (!prog || prog.claimed || prog.value < def.target) return;
 
-      const unlockHolder: { value: { id: StageId; milestoneCoins: number } | null } = { value: null };
+      const advanceHolder: {
+        value: { id: StageId; milestoneCoins: number; cycle: number; lapsCompleted: number } | null;
+      } = { value: null };
+      const alreadyTransitioning = pendingTransitionStageRef.current !== null;
       commitSave((prev) => {
         const nextTotalEarned = prev.totalCoinsEarned + def.reward;
-        const curIdx = getStageIndex(prev.selectedStageId);
-        const targetStage = getStageForScore(nextTotalEarned);
-        const targetIdx = getStageIndex(targetStage.id);
         let nextSelectedStageId = prev.selectedStageId;
         let nextUnlockedStages = prev.unlockedStages;
-        if (targetIdx > curIdx) {
-          nextSelectedStageId = targetStage.id;
-          const idsUpToTarget = STAGES.slice(0, targetIdx + 1).map((s) => s.id);
-          nextUnlockedStages = Array.from(new Set([...prev.unlockedStages, ...idsUpToTarget]));
-          unlockHolder.value = { id: targetStage.id, milestoneCoins: targetStage.milestoneCoins };
+        let nextStageCycle = prev.stageCycle;
+        let nextStageCoins = alreadyTransitioning ? prev.stageCoinsEarned : prev.stageCoinsEarned + def.reward;
+        let nextStageLaps = prev.stageLapsCompleted;
+        if (!alreadyTransitioning && nextStageCoins >= STAGE_ROTATION_COINS) {
+          const { stage: nextStage, wrapped } = getNextRotationStage(prev.selectedStageId);
+          nextSelectedStageId = nextStage.id;
+          nextUnlockedStages = Array.from(new Set([...prev.unlockedStages, nextStage.id]));
+          if (wrapped) nextStageCycle += 1;
+          nextStageCoins = 0;
+          nextStageLaps = 0;
+          advanceHolder.value = {
+            id: nextStage.id,
+            milestoneCoins: STAGE_ROTATION_COINS,
+            cycle: nextStageCycle,
+            lapsCompleted: prev.stageLapsCompleted,
+          };
         }
         return {
           ...prev,
@@ -425,15 +508,24 @@ export default function App() {
           totalCoinsEarned: nextTotalEarned,
           selectedStageId: nextSelectedStageId,
           unlockedStages: nextUnlockedStages,
+          stageCycle: nextStageCycle,
+          stageCoinsEarned: nextStageCoins,
+          stageLapsCompleted: nextStageLaps,
           challenges: {
             ...prev.challenges,
             [id]: { ...prev.challenges[id], claimed: true },
           },
         };
       });
-      if (unlockHolder.value) {
+      if (advanceHolder.value) {
         setShowChallenges(false);
-        triggerStageAdvance(unlockHolder.value.id, unlockHolder.value.milestoneCoins);
+        triggerStageAdvance(
+          advanceHolder.value.id,
+          advanceHolder.value.milestoneCoins,
+          advanceHolder.value.cycle,
+          'coins',
+          advanceHolder.value.lapsCompleted
+        );
       } else {
         engineRef.current?.playUpgradeSound();
       }
@@ -517,7 +609,9 @@ export default function App() {
           hud={hud}
           stageId={saved.selectedStageId}
           coins={saved.coins}
-          totalCoinsEarned={saved.totalCoinsEarned}
+          stageCoinsEarned={saved.stageCoinsEarned}
+          stageLapsCompleted={saved.stageLapsCompleted}
+          stageCycle={saved.stageCycle}
           claimableCount={claimableCount}
           steerMode={steerMode}
           autoGas={autoGas}
@@ -554,6 +648,9 @@ export default function App() {
           stageId={celebration.stageId}
           milestoneCoins={celebration.milestoneCoins}
           celebrationKey={celebration.key}
+          reason={celebration.reason}
+          lapsCompleted={celebration.lapsCompleted}
+          cycle={celebration.cycle}
         />
       )}
 

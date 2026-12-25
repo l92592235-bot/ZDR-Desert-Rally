@@ -116,6 +116,7 @@ export class ZdrGameEngine {
   private cameraMode: CameraMode = 'chase';
   private upgrades: PlayerUpgrades;
   private paintHex: string;
+  private stageCycle = 0;
 
   // Player physics state
   private playerPos = new THREE.Vector3(0, 0.5, 16);
@@ -203,6 +204,7 @@ export class ZdrGameEngine {
     this.upgrades = { ...initialSaved.upgrades };
     this.paintHex = PAINT_OPTIONS.find((p) => p.id === initialSaved.paintId)?.hex ?? '#ea580c';
     this.currentStageId = initialSaved.selectedStageId ?? 'desert_canyon';
+    this.stageCycle = Math.max(0, Math.floor(initialSaved.stageCycle ?? 0));
     this.bestLapSec = initialSaved.stageBestLaps?.[this.currentStageId] ?? null;
 
     // 1. Detect software WebGL cleanly from GPU renderer string
@@ -492,7 +494,10 @@ export class ZdrGameEngine {
     this.raceCamera.lookAt(this.camCurrentLook);
   }
 
-  public setStage(stageId: StageId, bestLapSec: number | null): void {
+  public setStage(stageId: StageId, bestLapSec: number | null, cycle?: number): void {
+    if (typeof cycle === 'number' && Number.isFinite(cycle)) {
+      this.stageCycle = Math.max(0, Math.floor(cycle));
+    }
     if (stageId === this.currentStageId) return;
 
     // Pause active animation loop & clear inputs before swapping scenes
@@ -563,7 +568,12 @@ export class ZdrGameEngine {
     }
   }
 
+  private getRivalCycleMul(): number {
+    return 1 + Math.min(0.45, this.stageCycle * 0.06);
+  }
+
   private resetRivalsToStart(): void {
+    const cycleMul = this.getRivalCycleMul();
     for (let i = 0; i < this.rivals.length; i++) {
       const r = this.rivals[i];
       const def = RIVAL_DEFS[i];
@@ -573,7 +583,7 @@ export class ZdrGameEngine {
       r.totalProgress = def.t;
       r.latOffset = THREE.MathUtils.clamp(def.lat, -maxLat, maxLat);
       r.targetLat = r.latOffset;
-      r.speed = def.speed * 0.4;
+      r.speed = def.speed * cycleMul * 0.4;
       this.world.getPointAtT(def.t, r.pos, _vecB);
       _vecC.crossVectors(_vecB, _up).normalize();
       r.pos.addScaledVector(_vecC, r.latOffset);
@@ -1388,13 +1398,14 @@ export class ZdrGameEngine {
       }
       r.latOffset = THREE.MathUtils.damp(r.latOffset, r.targetLat, 1.4, dt);
 
-      let targetSpd = r.baseSpeed;
+      const cycleMul = this.getRivalCycleMul();
+      let targetSpd = r.baseSpeed * cycleMul;
       if (this.mode === 'race') {
         const diff = this.playerTotalProgress - r.totalProgress;
         if (diff > 0.1) targetSpd *= 1.09;
         else if (diff < -0.14) targetSpd *= 0.85;
       } else {
-        targetSpd = r.baseSpeed * 0.45;
+        targetSpd = r.baseSpeed * cycleMul * 0.45;
       }
 
       r.speed = THREE.MathUtils.damp(r.speed, targetSpd, 2.5, dt);

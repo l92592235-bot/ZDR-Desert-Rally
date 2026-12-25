@@ -284,7 +284,13 @@ export interface SavedState {
   maxSpeedReached: number;
   firstPlaceWins: number;
   challenges: Record<string, ChallengeProgress>;
+  stageCycle: number;
+  stageCoinsEarned: number;
+  stageLapsCompleted: number;
 }
+
+export const STAGE_ROTATION_COINS = 800;
+export const STAGE_ROTATION_LAPS = 3;
 
 export const MAX_UPGRADE_LEVEL = 5;
 
@@ -352,6 +358,50 @@ export function getNextStageMilestone(
   };
 }
 
+export interface StageRotationProgress {
+  currentStage: StageDef;
+  nextStage: StageDef;
+  coinsCurrent: number;
+  coinsTarget: number;
+  lapsCurrent: number;
+  lapsTarget: number;
+  ratio: number; // 0..1
+  cycle: number;
+}
+
+export function getNextRotationStage(stageId: StageId): { stage: StageDef; wrapped: boolean } {
+  const idx = getStageIndex(stageId);
+  const nextIdx = (idx + 1) % STAGES.length;
+  return {
+    stage: STAGES[nextIdx],
+    wrapped: idx === STAGES.length - 1,
+  };
+}
+
+export function getStageRotationProgress(
+  stageId: StageId,
+  stageCoinsEarned: number,
+  stageLapsCompleted: number,
+  stageCycle: number
+): StageRotationProgress {
+  const currentStage = getStageDef(stageId);
+  const { stage: nextStage } = getNextRotationStage(stageId);
+  const coinsCurrent = Math.max(0, Math.min(STAGE_ROTATION_COINS, Math.floor(stageCoinsEarned)));
+  const lapsCurrent = Math.max(0, Math.min(STAGE_ROTATION_LAPS, Math.floor(stageLapsCompleted)));
+  const coinRatio = coinsCurrent / STAGE_ROTATION_COINS;
+  const lapRatio = lapsCurrent / STAGE_ROTATION_LAPS;
+  return {
+    currentStage,
+    nextStage,
+    coinsCurrent,
+    coinsTarget: STAGE_ROTATION_COINS,
+    lapsCurrent,
+    lapsTarget: STAGE_ROTATION_LAPS,
+    ratio: Math.max(0, Math.min(1, Math.max(coinRatio, lapRatio))),
+    cycle: Math.max(0, Math.floor(stageCycle)),
+  };
+}
+
 export function getDefaultSavedState(): SavedState {
   return {
     coins: 0,
@@ -378,6 +428,9 @@ export function getDefaultSavedState(): SavedState {
       top_speed: { value: 0, claimed: false },
       desert_champion: { value: 0, claimed: false },
     },
+    stageCycle: 0,
+    stageCoinsEarned: 0,
+    stageLapsCompleted: 0,
   };
 }
 
@@ -410,10 +463,20 @@ export function loadSavedState(): SavedState {
       typeof parsed.totalCoinsEarned === 'number' && Number.isFinite(parsed.totalCoinsEarned)
         ? Math.max(0, Math.floor(parsed.totalCoinsEarned))
         : Math.max(safeCoins, getStageDef(baseStageId).milestoneCoins);
+    const stageCycle =
+      typeof parsed.stageCycle === 'number' && Number.isFinite(parsed.stageCycle)
+        ? Math.max(0, Math.floor(parsed.stageCycle))
+        : 0;
     const stageByScore = getStageForScore(rawTotalEarned);
-    const resolvedStageIdx = Math.max(getStageIndex(baseStageId), getStageIndex(stageByScore.id));
+    const resolvedStageIdx =
+      stageCycle > 0
+        ? getStageIndex(baseStageId)
+        : Math.max(getStageIndex(baseStageId), getStageIndex(stageByScore.id));
     const selectedStageId = STAGES[resolvedStageIdx].id;
-    const unlockedByScore = STAGES.slice(0, resolvedStageIdx + 1).map((s) => s.id);
+    const unlockedByScore =
+      stageCycle > 0
+        ? STAGES.map((s) => s.id)
+        : STAGES.slice(0, resolvedStageIdx + 1).map((s) => s.id);
     const mergedUnlocked = Array.from(new Set<StageId>(['desert_canyon', ...unlockedStages, ...unlockedByScore]));
 
     const safeBestLaps: Record<string, number | null> = {};
@@ -442,6 +505,15 @@ export function loadSavedState(): SavedState {
         claimed: Boolean(entry.claimed),
       };
     };
+
+    const stageCoinsEarned =
+      typeof parsed.stageCoinsEarned === 'number' && Number.isFinite(parsed.stageCoinsEarned)
+        ? Math.max(0, Math.floor(parsed.stageCoinsEarned))
+        : 0;
+    const stageLapsCompleted =
+      typeof parsed.stageLapsCompleted === 'number' && Number.isFinite(parsed.stageLapsCompleted)
+        ? Math.max(0, Math.floor(parsed.stageLapsCompleted))
+        : 0;
 
     return {
       coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : defaults.coins,
@@ -480,6 +552,9 @@ export function loadSavedState(): SavedState {
         top_speed: sanitizeChallenge('top_speed', defaults.challenges.top_speed),
         desert_champion: sanitizeChallenge('desert_champion', defaults.challenges.desert_champion),
       },
+      stageCycle,
+      stageCoinsEarned,
+      stageLapsCompleted,
     };
   } catch {
     return getDefaultSavedState();

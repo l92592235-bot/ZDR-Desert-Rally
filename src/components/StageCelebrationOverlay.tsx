@@ -7,6 +7,9 @@ interface StageCelebrationOverlayProps {
   stageId: StageId;
   milestoneCoins: number;
   celebrationKey: number;
+  reason?: 'coins' | 'laps';
+  lapsCompleted?: number;
+  cycle?: number;
 }
 
 const CONFETTI_COLORS = [
@@ -57,6 +60,9 @@ export const StageCelebrationOverlay: React.FC<StageCelebrationOverlayProps> = (
   stageId,
   milestoneCoins,
   celebrationKey,
+  reason = 'coins',
+  lapsCompleted = 3,
+  cycle = 0,
 }) => {
   const { t } = useI18n();
   const Icon = STAGE_ICON[stageId];
@@ -136,7 +142,7 @@ export const StageCelebrationOverlay: React.FC<StageCelebrationOverlayProps> = (
 
         <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-xs font-display font-bold tracking-[0.22em] text-amber-300 uppercase">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>{t.celebration.badge}</span>
+          <span>{cycle > 0 && stageId === 'desert_canyon' ? t.celebration.cycleBadge(cycle + 1) : t.celebration.badge}</span>
           <Sparkles className="w-3.5 h-3.5" />
         </div>
 
@@ -145,7 +151,11 @@ export const StageCelebrationOverlay: React.FC<StageCelebrationOverlayProps> = (
         </h2>
 
         <div className="flex items-center gap-2 text-xs font-mono-num font-bold text-amber-200">
-          <span>{t.celebration.milestoneReached(milestoneCoins)}</span>
+          <span>
+            {reason === 'laps'
+              ? t.celebration.lapsDone(lapsCompleted)
+              : t.celebration.milestoneReached(milestoneCoins)}
+          </span>
           <span className="text-amber-400/50" aria-hidden="true">·</span>
           <span className="font-display font-semibold text-stone-200">{t.celebration.entering}</span>
         </div>

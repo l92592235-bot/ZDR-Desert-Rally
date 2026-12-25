@@ -110,13 +110,16 @@ export interface TranslationPack {
     wrongWay: string;
     driftBonus: (amount: number) => string;
     nextStage: (target: number) => string;
+    nextRotationGoal: (coins: number, coinsTarget: number, laps: number, lapsTarget: number) => string;
     maxStage: string;
     keyLegend: [string, string, string, string, string];
   };
   celebration: {
     badge: string;
+    cycleBadge: (cycleNum: number) => string;
     unlockedTitle: (stageName: string) => string;
     milestoneReached: (coins: number) => string;
+    lapsDone: (laps: number) => string;
     entering: string;
   };
   banners: {
@@ -263,13 +266,16 @@ const AR: TranslationPack = {
     wrongWay: 'الاتجاه المعاكس — عُد إلى المسار',
     driftBonus: (amount) => `انجراف +${amount} عملة`,
     nextStage: (target) => `المرحلة التالية: ${target.toLocaleString('en-US')}`,
+    nextRotationGoal: (coins, coinsTarget, laps, lapsTarget) => `L${laps}/${lapsTarget} · ${coins}/${coinsTarget}`,
     maxStage: 'أعلى مرحلة',
     keyLegend: ['WASD / ARROWS', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
   },
   celebration: {
     badge: 'مرحلة جديدة',
-    unlockedTitle: (stageName) => `تم فتح مرحلة جديدة: ${stageName}!`,
+    cycleBadge: (cycleNum) => `الدورة ${cycleNum}`,
+    unlockedTitle: (stageName) => `مرحلة جديدة: ${stageName}!`,
     milestoneReached: (coins) => `${coins.toLocaleString('en-US')} عملة`,
+    lapsDone: (laps) => `${laps} لفات`,
     entering: 'جارٍ الانتقال إلى المسار الجديد...',
   },
   banners: {
@@ -416,13 +422,16 @@ const EN: TranslationPack = {
     wrongWay: 'WRONG WAY — TURN BACK',
     driftBonus: (amount) => `DRIFT +${amount} coins`,
     nextStage: (target) => `NEXT STAGE: ${target.toLocaleString('en-US')}`,
+    nextRotationGoal: (coins, coinsTarget, laps, lapsTarget) => `L${laps}/${lapsTarget} · ${coins}/${coinsTarget}`,
     maxStage: 'FINAL STAGE',
     keyLegend: ['WASD / ARROWS', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
   },
   celebration: {
-    badge: 'MILESTONE REACHED',
-    unlockedTitle: (stageName) => `NEW STAGE UNLOCKED: ${stageName.toUpperCase()}!`,
+    badge: 'NEXT STAGE',
+    cycleBadge: (cycleNum) => `CYCLE ${cycleNum}`,
+    unlockedTitle: (stageName) => `NEW STAGE: ${stageName.toUpperCase()}!`,
     milestoneReached: (coins) => `${coins.toLocaleString('en-US')} COINS`,
+    lapsDone: (laps) => `${laps} LAPS`,
     entering: 'Entering next track...',
   },
   banners: {
@@ -569,13 +578,16 @@ const FR: TranslationPack = {
     wrongWay: 'MAUVAIS SENS — DEMI-TOUR',
     driftBonus: (amount) => `DRIFT +${amount} pièces`,
     nextStage: (target) => `PROCHAIN : ${target.toLocaleString('en-US')}`,
+    nextRotationGoal: (coins, coinsTarget, laps, lapsTarget) => `T${laps}/${lapsTarget} · ${coins}/${coinsTarget}`,
     maxStage: 'ÉTAPE FINALE',
     keyLegend: ['WASD / FLÈCHES', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
   },
   celebration: {
-    badge: 'NOUVEAU PALIER',
+    badge: 'CIRCUIT SUIVANT',
+    cycleBadge: (cycleNum) => `CYCLE ${cycleNum}`,
     unlockedTitle: (stageName) => `NOUVEAU CIRCUIT : ${stageName.toUpperCase()} !`,
     milestoneReached: (coins) => `${coins.toLocaleString('en-US')} PIÈCES`,
+    lapsDone: (laps) => `${laps} TOURS`,
     entering: 'Transition vers le circuit...',
   },
   banners: {
@@ -722,13 +734,16 @@ const ES: TranslationPack = {
     wrongWay: 'DIRECCIÓN CONTRARIA',
     driftBonus: (amount) => `DRIFT +${amount} monedas`,
     nextStage: (target) => `SIGUIENTE: ${target.toLocaleString('en-US')}`,
+    nextRotationGoal: (coins, coinsTarget, laps, lapsTarget) => `V${laps}/${lapsTarget} · ${coins}/${coinsTarget}`,
     maxStage: 'ETAPA FINAL',
     keyLegend: ['WASD / FLECHAS', 'SHIFT NITRO', 'R RESET', 'C CAM', 'G GARAGE'],
   },
   celebration: {
-    badge: 'NUEVO HITO',
+    badge: 'SIGUIENTE PISTA',
+    cycleBadge: (cycleNum) => `CICLO ${cycleNum}`,
     unlockedTitle: (stageName) => `NUEVA PISTA: ${stageName.toUpperCase()}!`,
     milestoneReached: (coins) => `${coins.toLocaleString('en-US')} MONEDAS`,
+    lapsDone: (laps) => `${laps} VUELTAS`,
     entering: 'Entrando a la pista...',
   },
   banners: {

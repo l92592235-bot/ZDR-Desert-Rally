@@ -362,34 +362,34 @@ export function createRallyBuggy(
   beamGroup.visible = false;
   bodyGroup.add(beamGroup);
 
-  const beamConeGeo = new THREE.ConeGeometry(3.4, 20, 14, 1, true);
+  const beamConeGeo = new THREE.ConeGeometry(2.1, 15, 14, 1, true);
   beamConeGeo.rotateX(Math.PI / 2);
-  beamConeGeo.translate(0, 0, -10.2);
+  beamConeGeo.translate(0, 0, -7.6);
   const beamConeMat = new THREE.MeshBasicMaterial({
     color: 0xfff3c4,
     transparent: true,
-    opacity: 0.11,
+    opacity: 0.13,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   for (const bx of [-0.52, 0.52]) {
     const cone = new THREE.Mesh(beamConeGeo, beamConeMat);
-    cone.position.set(bx, 0.92, -1.9);
-    // Negative rotation.x tilts forward (-Z) beam downward by ~16.6 degrees onto the road
-    cone.rotation.x = -0.29;
+    cone.position.set(bx, 0.84, -1.93);
+    // Negative rotation.x tilts forward (-Z) beam steeply downward (~23 deg) onto the road surface
+    cone.rotation.x = -0.4;
     beamGroup.add(cone);
   }
 
   let spotLight: THREE.SpotLight | null = null;
   let spotTarget: THREE.Object3D | null = null;
   if (options.isPlayer) {
-    spotLight = new THREE.SpotLight(0xfff1cc, 115, 72, Math.PI * 0.28, 0.55, 1.2);
-    spotLight.position.set(0, 1.55, -1.4);
+    spotLight = new THREE.SpotLight(0xfff1cc, 125, 58, Math.PI * 0.18, 0.6, 1.25);
+    spotLight.position.set(0, 1.05, -1.9);
     spotLight.visible = false;
     spotTarget = new THREE.Object3D();
-    // dy = -5.75 over dz = -18.6 => ~17.2 degrees downward onto the track & rocks ahead
-    spotTarget.position.set(0, -4.2, -20.0);
+    // dy = -6.05 over dz = -8.6 => ~35 degrees downward onto the ground directly in front of the front wheels
+    spotTarget.position.set(0, -5.0, -10.5);
     bodyGroup.add(spotLight, spotTarget);
     spotLight.target = spotTarget;
   }

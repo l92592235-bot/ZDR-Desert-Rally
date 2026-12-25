@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Play, Wrench } from 'lucide-react';
 import { LANG_OPTIONS, useI18n } from '../i18n';
 import { getStageIndex, STAGES, type StageId } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LandingOverlayProps {
   currentStageId: StageId;
@@ -144,6 +145,8 @@ export const LandingOverlay: React.FC<LandingOverlayProps> = ({
             <Wrench className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
             <span>{t.landing.garage}</span>
           </button>
+
+          <PWAInstallButton />
         </div>
 
         {/* Bottom Quiet Metadata (zero pill boxes, typographic separators) */}

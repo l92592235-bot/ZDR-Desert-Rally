@@ -26,6 +26,9 @@ export interface TranslationPack {
     metaRacers: string;
     metaControls: string;
     langGroupAria: string;
+    installApp: string;
+    installIOS: string;
+    installIOSGuide: string;
   };
   stages: {
     dialogAria: string;
@@ -157,6 +160,9 @@ const AR: TranslationPack = {
     metaRacers: '8 متسابقين',
     metaControls: 'تحكم باللمس ولوحة المفاتيح',
     langGroupAria: 'اختيار اللغة',
+    installApp: 'تثبيت اللعبة على الجوال',
+    installIOS: 'إضافة للشاشة الرئيسية',
+    installIOSGuide: '1. اضغط على زر المشاركة (Share) في سفاري.\n2. اختر «إضافة إلى الشاشة الرئيسية».',
   },
   stages: {
     dialogAria: 'اختيار الحلبة',
@@ -313,6 +319,9 @@ const EN: TranslationPack = {
     metaRacers: '8 Racers',
     metaControls: 'Touch & Keyboard Controls',
     langGroupAria: 'Language selector',
+    installApp: 'Install App',
+    installIOS: 'Add to Home Screen',
+    installIOSGuide: '1. Tap the Share button in Safari.\n2. Scroll down and tap Add to Home Screen.',
   },
   stages: {
     dialogAria: 'Select Stage',
@@ -469,6 +478,9 @@ const FR: TranslationPack = {
     metaRacers: '8 Pilotes',
     metaControls: 'Tactile & Clavier',
     langGroupAria: 'Choix de la langue',
+    installApp: 'Installer le jeu',
+    installIOS: 'Ajouter à l’écran d’accueil',
+    installIOSGuide: '1. Touchez le bouton Partager dans Safari.\n2. Choisissez « Sur l’écran d’accueil ».',
   },
   stages: {
     dialogAria: 'Choisir un circuit',
@@ -625,6 +637,9 @@ const ES: TranslationPack = {
     metaRacers: '8 Pilotos',
     metaControls: 'Táctil y Teclado',
     langGroupAria: 'Selector de idioma',
+    installApp: 'Instalar juego',
+    installIOS: 'Añadir a inicio',
+    installIOSGuide: '1. Toca el botón Compartir en Safari.\n2. Elige «Añadir a la pantalla de inicio».',
   },
   stages: {
     dialogAria: 'Elegir pista',

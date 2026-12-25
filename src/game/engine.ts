@@ -949,19 +949,19 @@ export class ZdrGameEngine {
   }
 
   private getMaxSpeedMs(): number {
-    // Maximum arcade rally top speed (~259 km/h base, ~396 km/h fully upgraded; Nitro pushes past 415–630 km/h)
-    return 72.0 + (this.upgrades.turbo - 1) * 7.5 + (this.upgrades.tires - 1) * 2.0;
+    // Balanced arcade rally top speed (~153 km/h base, ~201 km/h fully upgraded; Nitro pushes ~196–257 km/h)
+    return 42.5 + (this.upgrades.turbo - 1) * 2.5 + (this.upgrades.tires - 1) * 0.8;
   }
 
   private updateGearAndRpm(speedKmh: number, dt: number): boolean {
-    const baseMaxKmh = Math.max(150, this.getMaxSpeedMs() * 3.6);
+    const baseMaxKmh = Math.max(140, this.getMaxSpeedMs() * 3.6);
     const thresholds = [
       0,
       Math.round(baseMaxKmh * 0.21),
       Math.round(baseMaxKmh * 0.42),
       Math.round(baseMaxKmh * 0.64),
       Math.round(baseMaxKmh * 0.86),
-      Math.round(baseMaxKmh * 1.6),
+      Math.round(baseMaxKmh * 1.32),
     ];
 
     const prevGear = this.currentGear;
@@ -1090,9 +1090,9 @@ export class ZdrGameEngine {
     const steerDamp = isCentering ? 22 : isCounterSteering ? 26 : 22;
     this.playerSteer = THREE.MathUtils.damp(this.playerSteer, steerTarget, steerDamp, dt);
 
-    // Maximum arcade acceleration & top speed derived from upgrades
+    // Balanced arcade rally acceleration & top speed derived from upgrades
     const baseMaxSpeed = this.getMaxSpeedMs();
-    const accelPower = 54.0 + (this.upgrades.turbo - 1) * 8.0 + (this.upgrades.suspension - 1) * 2.0;
+    const accelPower = 26.0 + (this.upgrades.turbo - 1) * 3.0 + (this.upgrades.suspension - 1) * 0.8;
     const gripFactor = (0.88 + (this.upgrades.tires - 1) * 0.14) * this.world.stage.gripMultiplier;
     const suspensionStability = 1.0 + (this.upgrades.suspension - 1) * 0.12;
 
@@ -1117,38 +1117,38 @@ export class ZdrGameEngine {
     this.boostRamp = THREE.MathUtils.damp(this.boostRamp, this.boostActive ? 1 : 0, this.boostActive ? 16 : 6.5, dt);
     this.surfaceSpeedMul = THREE.MathUtils.damp(this.surfaceSpeedMul, this.offRoad ? 0.88 : 1.0, 5.5, dt);
 
-    // Explosive +60% extra velocity ceiling during Nitro, blended smoothly
-    const maxSpeed = baseMaxSpeed * (1.0 + this.boostRamp * 0.6) * this.surfaceSpeedMul;
+    // Smooth +28% extra velocity ceiling during Nitro, blended smoothly
+    const maxSpeed = baseMaxSpeed * (1.0 + this.boostRamp * 0.28) * this.surfaceSpeedMul;
 
     if (this.boostActive && !prevBoost) {
       // Subtle punchy ignition impulse felt through camera without teleporting speed
       this.camShakeIntensity = Math.max(this.camShakeIntensity, 0.22);
     }
 
-    // High-torque progressive curve: rockets instantly off the line & pulls hard all the way to redline
+    // Progressive rally torque curve: crisp launch & smooth pull up to top speed
     const driveInput = Math.max(this.throttleSmooth, this.boostRamp);
     if (driveInput > 0.01) {
       const forwardRatio = THREE.MathUtils.clamp(Math.max(0, this.playerSpeed) / Math.max(1, maxSpeed), 0, 1);
-      const torqueCurve = 0.78 + 0.42 * (1 - Math.pow(forwardRatio, 1.6));
-      const boostMul = 1.0 + this.boostRamp * 1.6;
+      const torqueCurve = 0.72 + 0.42 * (1 - Math.pow(forwardRatio, 1.5));
+      const boostMul = 1.0 + this.boostRamp * 0.72;
       this.playerSpeed += accelPower * driveInput * torqueCurve * boostMul * dt;
     }
 
     if (brakeIn > 0) {
       if (this.playerSpeed > 1.5) {
-        this.playerSpeed -= 62 * dt;
+        this.playerSpeed -= 44 * dt;
       } else {
-        this.playerSpeed -= 20 * dt;
+        this.playerSpeed -= 16 * dt;
       }
     }
 
-    // Minimal rolling drag under throttle so nothing fights acceleration
-    const drag = driveInput > 0.05 ? (this.offRoad ? 0.22 : 0.06) : (this.offRoad ? 1.25 : 0.72);
+    // Balanced rolling drag for natural arcade rally momentum
+    const drag = driveInput > 0.05 ? (this.offRoad ? 0.26 : 0.08) : (this.offRoad ? 1.4 : 0.85);
     this.playerSpeed *= Math.max(0, 1 - drag * dt);
     if (this.playerSpeed > maxSpeed) {
       this.playerSpeed = THREE.MathUtils.damp(this.playerSpeed, maxSpeed, 7.0, dt);
-    } else if (this.playerSpeed < -20) {
-      this.playerSpeed = THREE.MathUtils.damp(this.playerSpeed, -20, 8.0, dt);
+    } else if (this.playerSpeed < -16) {
+      this.playerSpeed = THREE.MathUtils.damp(this.playerSpeed, -16, 8.0, dt);
     }
 
     // Crisp steering & balanced high-speed rally grip (tracks finger input accurately without ice-skating)
@@ -1233,9 +1233,9 @@ export class ZdrGameEngine {
       }
     }
 
-    // Drift multiplier: only active when on-track, grounded, >120 KM/H, AND actively steering/sliding
+    // Drift multiplier: only active when on-track, grounded, >75 KM/H, AND actively steering/sliding
     const speedKmhNow = horizSpeed * 3.6;
-    const canDrift = this.mode === 'race' && this.playerGrounded && !this.offRoad && speedKmhNow > 120;
+    const canDrift = this.mode === 'race' && this.playerGrounded && !this.offRoad && speedKmhNow > 75;
     const driftingNow = canDrift && (Math.abs(this.playerSteer) > 0.2 || Math.abs(this.slipAngle) > 0.12);
 
     if (driftingNow) {
@@ -1254,7 +1254,7 @@ export class ZdrGameEngine {
     } else {
       this.driftVisualYaw = THREE.MathUtils.damp(this.driftVisualYaw, 0, 10, dt);
       if (this.isDrifting) {
-        // Reset immediately with no payout if player slowed <= 120 KM/H or went off-track
+        // Reset immediately with no payout if player slowed <= 75 KM/H or went off-track
         if (canDrift && this.driftTime > 0.45 && this.driftBankScore >= 12) {
           const bonus = Math.min(180, Math.round((this.driftBankScore * this.driftMult) / 14));
           if (bonus >= 5) {
